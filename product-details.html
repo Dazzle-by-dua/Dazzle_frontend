@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <!-- Google Analytics 4 - Dazzle by Dua -->
@@ -417,7 +417,8 @@ function renderProductDetails() {
   schemaScript.textContent = JSON.stringify(prodSchema);
 
   // Badges & Discount
-  const discountPct = Math.round(((currentProduct.oldPrice - currentProduct.price) / currentProduct.oldPrice) * 100);
+  const hasOldPrice = currentProduct.oldPrice && Number(currentProduct.oldPrice) > Number(currentProduct.price);
+  const discountPct = hasOldPrice ? Math.round(((currentProduct.oldPrice - currentProduct.price) / currentProduct.oldPrice) * 100) : 0;
   const inWish = isInWishlist(currentProduct.id);
   const badgesHTML = (currentProduct.badges || []).map(b => `<span class="badge badge-${b}">${b}</span>`).join("");
   const stockBadge = currentProduct.inStock
@@ -499,9 +500,9 @@ function renderProductDetails() {
         </div>
 
         <div class="detail-price-wrap">
-          <span class="detail-price">&#8377;${currentProduct.price.toLocaleString()}</span>
-          <span class="detail-price-old">&#8377;${currentProduct.oldPrice.toLocaleString()}</span>
-          <span class="detail-discount">${discountPct}% OFF</span>
+          <span class="detail-price">&#8377;${Number(currentProduct.price || 0).toLocaleString()}</span>
+          ${hasOldPrice ? `<span class="detail-price-old">&#8377;${Number(currentProduct.oldPrice).toLocaleString()}</span>` : ''}
+          ${discountPct > 0 ? `<span class="detail-discount">${discountPct}% OFF</span>` : ''}
         </div>
 
         <p class="detail-desc">${info.description}</p>

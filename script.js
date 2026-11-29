@@ -467,14 +467,14 @@ window.DazzleStore = window.DazzleStore || {
   async syncFromBackend() {
     try {
       const [prods, cats, revs, offs, hp, sets, nav, pgs, ords] = await Promise.allSettled([
-        fetch(`${API_BASE_URL}/api/products`).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/categories`).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/reviews`).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/offers`).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/homepage`).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/settings`).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/navigation`).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/pages`).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/products`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/categories`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/reviews`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/offers`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/homepage`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/settings`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/navigation`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
+        fetch(`${API_BASE_URL}/api/pages`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
         Promise.resolve(null), // /api/orders is admin-only; customer orders use GET /api/customer/orders instead
       ]);
 
@@ -562,7 +562,7 @@ window.DazzleStore = window.DazzleStore || {
   async addProduct(product) {
     const res = await this._api('/api/products', 'POST', product);
     try {
-      const live = await fetch(`${API_BASE_URL}/api/products`).then(r => r.ok ? r.json() : null);
+      const live = await fetch(`${API_BASE_URL}/api/products`, { cache: "no-store" }).then(r => r.ok ? r.json() : null);
       if (Array.isArray(live)) {
         this.saveProducts(live);
         return res;
@@ -577,7 +577,7 @@ window.DazzleStore = window.DazzleStore || {
     const numId = parseInt(id, 10) || id;
     const res = await this._api(`/api/products/${numId}`, 'PUT', updates);
     try {
-      const live = await fetch(`${API_BASE_URL}/api/products`).then(r => r.ok ? r.json() : null);
+      const live = await fetch(`${API_BASE_URL}/api/products`, { cache: "no-store" }).then(r => r.ok ? r.json() : null);
       if (Array.isArray(live)) {
         this.saveProducts(live);
         return res;
@@ -595,7 +595,7 @@ window.DazzleStore = window.DazzleStore || {
     const numId = parseInt(id, 10) || id;
     const res = await this._api(`/api/products/${numId}/stock`, 'PATCH', { inStock });
     try {
-      const live = await fetch(`${API_BASE_URL}/api/products`).then(r => r.ok ? r.json() : null);
+      const live = await fetch(`${API_BASE_URL}/api/products`, { cache: "no-store" }).then(r => r.ok ? r.json() : null);
       if (Array.isArray(live)) {
         this.saveProducts(live);
         return res;
@@ -613,7 +613,7 @@ window.DazzleStore = window.DazzleStore || {
     const numId = parseInt(id, 10) || id;
     await this._api(`/api/products/${numId}`, 'DELETE');
     try {
-      const live = await fetch(`${API_BASE_URL}/api/products`).then(r => r.ok ? r.json() : null);
+      const live = await fetch(`${API_BASE_URL}/api/products`, { cache: "no-store" }).then(r => r.ok ? r.json() : null);
       if (Array.isArray(live)) {
         this.saveProducts(live);
         return true;

@@ -12,8 +12,11 @@ window.AdminApp = window.AdminApp || {
   // Exposed on window below for inline event handlers
   currentView: "dashboard",
   currentProductGallery: [],
+  currentColorVariants: [],
   currentComboGallery: [],
   editingProductId: null,
+  _savingProduct: false,
+  _activeUploads: 0,
   editingReviewId: null,
   editingCouponId: null,
   editingComboId: null,
@@ -268,6 +271,7 @@ window.AdminApp = window.AdminApp || {
       res = await fetch(`${API_BASE_URL}/api/upload/image`, {
         method: "POST",
         headers: headers,
+        credentials: "include",
         body: formData
       });
     } catch (netErr) {
@@ -305,6 +309,8 @@ window.AdminApp = window.AdminApp || {
     const statusEl = document.getElementById(statusId);
     const previewEl = document.getElementById(previewId);
     const inputEl = document.getElementById(inputId);
+    const previousInputVal = inputEl ? inputEl.value : "";
+    const previousPreviewSrc = previewEl ? previewEl.src : "";
 
     if (statusEl) {
       statusEl.className = "upload-status loading";
@@ -312,29 +318,62 @@ window.AdminApp = window.AdminApp || {
     }
 
     // Instant local preview while uploading
+    let objectUrl = null;
     try {
-      const objectUrl = URL.createObjectURL(file);
+      objectUrl = URL.createObjectURL(file);
       if (previewEl) previewEl.src = objectUrl;
-    } catch (e) {}
+    } catch (err) {}
 
+    this._activeUploads = (this._activeUploads || 0) + 1;
     try {
       const data = await this.uploadToCloudinary(file, folder);
-      if (inputEl) inputEl.value = data.secure_url;
-      if (previewEl) previewEl.src = data.secure_url;
+      const uploadedUrl = data.secure_url || data.url;
+      if (!uploadedUrl) {
+        throw new Error("Upload succeeded but server did not return an image URL.");
+      }
+      if (inputEl) inputEl.value = uploadedUrl;
+      if (previewEl) previewEl.src = this.formatImgUrl(uploadedUrl);
+
+      // Keep product gallery and inherited primary colour variant synchronized
+      if (inputId === "prod-img") {
+        if (!Array.isArray(this.currentProductGallery)) this.currentProductGallery = [];
+        const oldIdx = previousInputVal ? this.currentProductGallery.indexOf(previousInputVal) : -1;
+        if (oldIdx >= 0) {
+          this.currentProductGallery[oldIdx] = uploadedUrl;
+        } else {
+          if (this.currentProductGallery.length === 1 && this.currentProductGallery[0] === "product_flower_necklace.jpg") {
+            this.currentProductGallery = [uploadedUrl];
+          } else if (!this.currentProductGallery.includes(uploadedUrl)) {
+            this.currentProductGallery.unshift(uploadedUrl);
+          }
+        }
+        this.renderProductGallery();
+
+        if (this.currentColorVariants && this.currentColorVariants[0] && this.currentColorVariants[0]._inheritedFromPrimary) {
+          this.currentColorVariants[0].img = uploadedUrl;
+          this.renderColorVariants();
+        }
+      }
 
       if (statusEl) {
         statusEl.className = "upload-status success";
-        statusEl.innerHTML = `<i class="fa fa-check-circle"></i> Uploaded to Cloudinary (${data.format || 'img'}, ${(data.size / 1024).toFixed(1)} KB)`;
+        statusEl.innerHTML = `<i class="fa fa-check-circle"></i> Uploaded to Cloudinary (${data.format || 'img'}, ${((data.size || 0) / 1024).toFixed(1)} KB)`;
       }
       this.showToast(`✦ "${file.name}" uploaded to Cloudinary successfully!`);
     } catch (err) {
       console.error("Cloudinary upload error:", err);
+      if (inputEl) inputEl.value = previousInputVal;
+      if (previewEl && previousPreviewSrc) previewEl.src = previousPreviewSrc;
       if (statusEl) {
         statusEl.className = "upload-status error";
         statusEl.innerHTML = `<i class="fa fa-exclamation-circle"></i> ${err.message || 'Upload failed'}`;
       }
       this.showToast(err.message || "Failed to upload image to Cloudinary", "error");
     } finally {
+      this._activeUploads = Math.max(0, (this._activeUploads || 1) - 1);
+      if (objectUrl) {
+        try { URL.revokeObjectURL(objectUrl); } catch (err) {}
+      }
       e.target.value = "";
     }
   },
@@ -342,8 +381,28 @@ window.AdminApp = window.AdminApp || {
   removeImage(inputId, previewId, fallback = "product_flower_necklace.jpg") {
     const inputEl = document.getElementById(inputId);
     const previewEl = document.getElementById(previewId);
+    const oldVal = inputEl ? inputEl.value : "";
     if (inputEl) inputEl.value = fallback;
     if (previewEl) previewEl.src = this.formatImgUrl(fallback);
+
+    if (inputId === "prod-img") {
+      const statusEl = document.getElementById("prod-upload-status");
+      if (statusEl) {
+        statusEl.className = "upload-status";
+        statusEl.innerHTML = `<span class="status-hint"><i class="fa fa-info-circle"></i> Reset to default placeholder. Upload to replace.</span>`;
+      }
+      if (oldVal && oldVal !== fallback && Array.isArray(this.currentProductGallery)) {
+        const idx = this.currentProductGallery.indexOf(oldVal);
+        if (idx >= 0) {
+          this.currentProductGallery.splice(idx, 1);
+          this.renderProductGallery();
+        }
+      }
+      if (this.currentColorVariants && this.currentColorVariants[0] && this.currentColorVariants[0]._inheritedFromPrimary && this.currentColorVariants[0].img === oldVal) {
+        this.currentColorVariants[0].img = "";
+        this.renderColorVariants();
+      }
+    }
     this.showToast("Image reset to default placeholder.");
   },
 
@@ -379,31 +438,40 @@ window.AdminApp = window.AdminApp || {
     const errors = [];
     if (!this.currentProductGallery) this.currentProductGallery = [];
 
-    for (const file of files) {
-      try {
-        const data = await this.uploadToCloudinary(file, "dazzle_by_dua/products");
-        this.currentProductGallery.push(data.secure_url);
-        successCount++;
-
-        // Auto-update primary product image so uploaded gallery images reflect on main cards
-        const prodImgInput = document.getElementById("prod-img");
-        const prodImgPreview = document.getElementById("prod-img-preview");
-        if (prodImgInput && (!prodImgInput.value || !prodImgInput.value.startsWith("http") || prodImgInput.value === "product_flower_necklace.jpg")) {
-          prodImgInput.value = data.secure_url;
-          if (prodImgPreview) prodImgPreview.src = data.secure_url;
-          const statusEl = document.getElementById("prod-upload-status");
-          if (statusEl) {
-            statusEl.className = "upload-status success";
-            statusEl.innerHTML = `<i class="fa fa-cloud"></i> Main display image updated`;
+    this._activeUploads = (this._activeUploads || 0) + 1;
+    try {
+      for (const file of files) {
+        try {
+          const data = await this.uploadToCloudinary(file, "dazzle_by_dua/products");
+          const uploadedUrl = data.secure_url || data.url;
+          if (!uploadedUrl) {
+            throw new Error("Server did not return an image URL.");
           }
-        }
+          this.currentProductGallery.push(uploadedUrl);
+          successCount++;
 
-        this.renderProductGallery();
-      } catch (err) {
-        console.error("Gallery upload error:", err);
-        errors.push(`${file.name}: ${err.message}`);
-        this.showToast(`Upload failed (${file.name}): ${err.message}`, "error");
+          // Auto-update primary product image so uploaded gallery images reflect on main cards
+          const prodImgInput = document.getElementById("prod-img");
+          const prodImgPreview = document.getElementById("prod-img-preview");
+          if (prodImgInput && (!prodImgInput.value || !prodImgInput.value.startsWith("http") || prodImgInput.value === "product_flower_necklace.jpg")) {
+            prodImgInput.value = uploadedUrl;
+            if (prodImgPreview) prodImgPreview.src = this.formatImgUrl(uploadedUrl);
+            const primaryStatusEl = document.getElementById("prod-upload-status");
+            if (primaryStatusEl) {
+              primaryStatusEl.className = "upload-status success";
+              primaryStatusEl.innerHTML = `<i class="fa fa-cloud"></i> Main display image updated`;
+            }
+          }
+
+          this.renderProductGallery();
+        } catch (err) {
+          console.error("Gallery upload error:", err);
+          errors.push(`${file.name}: ${err.message}`);
+          this.showToast(`Upload failed (${file.name}): ${err.message}`, "error");
+        }
       }
+    } finally {
+      this._activeUploads = Math.max(0, (this._activeUploads || 1) - 1);
     }
 
     if (statusEl) {
@@ -426,18 +494,54 @@ window.AdminApp = window.AdminApp || {
   setAsPrimaryProductImage(idx) {
     if (idx >= 0 && idx < this.currentProductGallery.length) {
       const selected = this.currentProductGallery[idx];
+      if (idx > 0) {
+        this.currentProductGallery.splice(idx, 1);
+        this.currentProductGallery.unshift(selected);
+        this.renderProductGallery();
+      }
       const prodImgInput = document.getElementById("prod-img");
       const prodImgPreview = document.getElementById("prod-img-preview");
       if (prodImgInput) prodImgInput.value = selected;
-      if (preview = prodImgPreview) preview.src = this.formatImgUrl(selected);
+      if (prodImgPreview) prodImgPreview.src = this.formatImgUrl(selected);
+
+      const statusEl = document.getElementById("prod-upload-status");
+      if (statusEl) {
+        const isCloud = typeof selected === "string" && selected.startsWith("http");
+        statusEl.className = "upload-status" + (isCloud ? " success" : "");
+        statusEl.innerHTML = isCloud
+          ? `<i class="fa fa-check-circle"></i> Main display image updated`
+          : `<span class="status-hint"><i class="fa fa-info-circle"></i> Main display image updated</span>`;
+      }
+
+      if (this.currentColorVariants && this.currentColorVariants[0] && this.currentColorVariants[0]._inheritedFromPrimary) {
+        this.currentColorVariants[0].img = selected;
+        this.renderColorVariants();
+      }
       this.showToast("Set as main display image for product cards!");
     }
   },
 
   removeProductGalleryImage(idx) {
     if (idx >= 0 && idx < this.currentProductGallery.length) {
+      const removedUrl = this.currentProductGallery[idx];
       this.currentProductGallery.splice(idx, 1);
       this.renderProductGallery();
+
+      const prodImgInput = document.getElementById("prod-img");
+      const prodImgPreview = document.getElementById("prod-img-preview");
+      if (prodImgInput && prodImgInput.value === removedUrl) {
+        const nextImg = this.currentProductGallery[0] || "product_flower_necklace.jpg";
+        prodImgInput.value = nextImg;
+        if (prodImgPreview) prodImgPreview.src = this.formatImgUrl(nextImg);
+        const statusEl = document.getElementById("prod-upload-status");
+        if (statusEl) {
+          const isCloud = typeof nextImg === "string" && nextImg.startsWith("http");
+          statusEl.className = "upload-status" + (isCloud ? " success" : "");
+          statusEl.innerHTML = isCloud
+            ? `<i class="fa fa-cloud"></i> Hosted on Cloudinary`
+            : `<span class="status-hint"><i class="fa fa-info-circle"></i> Upload to replace with Cloudinary image</span>`;
+        }
+      }
       this.showToast("Gallery image removed.");
     }
   },
@@ -450,7 +554,8 @@ window.AdminApp = window.AdminApp || {
     this.currentColorVariants.push(initial || {
       color: "",
       img: "",
-      images: []
+      images: [],
+      _autoFromLegacy: false
     });
     this.renderColorVariants();
   },
@@ -479,9 +584,14 @@ window.AdminApp = window.AdminApp || {
       statusEl.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Uploading "' + file.name + '" to Cloudinary...';
     }
 
+    this._activeUploads = (this._activeUploads || 0) + 1;
     try {
       const data = await this.uploadToCloudinary(file, "dazzle_by_dua/products");
-      this.currentColorVariants[idx].img = data.secure_url;
+      const uploadedUrl = data.secure_url || data.url;
+      if (!uploadedUrl) throw new Error("Server did not return an image URL.");
+      this.currentColorVariants[idx].img = uploadedUrl;
+      this.currentColorVariants[idx]._autoFromLegacy = false;
+      this.currentColorVariants[idx]._inheritedFromPrimary = false;
       this.renderColorVariants();
       this.showToast('✦ "' + file.name + '" uploaded for colour variant!');
 
@@ -489,8 +599,8 @@ window.AdminApp = window.AdminApp || {
       const prodImgInput = document.getElementById("prod-img");
       const prodImgPreview = document.getElementById("prod-img-preview");
       if (prodImgInput && (!prodImgInput.value || prodImgInput.value === "product_flower_necklace.jpg" || !prodImgInput.value.startsWith("http"))) {
-        prodImgInput.value = data.secure_url;
-        if (prodImgPreview) prodImgPreview.src = data.secure_url;
+        prodImgInput.value = uploadedUrl;
+        if (prodImgPreview) prodImgPreview.src = this.formatImgUrl(uploadedUrl);
       }
     } catch (err) {
       console.error("Color variant primary upload error:", err);
@@ -500,6 +610,7 @@ window.AdminApp = window.AdminApp || {
       }
       this.showToast("Upload failed: " + (err.message || err), "error");
     } finally {
+      this._activeUploads = Math.max(0, (this._activeUploads || 1) - 1);
       e.target.value = "";
     }
   },
@@ -507,6 +618,7 @@ window.AdminApp = window.AdminApp || {
   removeColorVariantPrimary(idx) {
     if (this.currentColorVariants && this.currentColorVariants[idx]) {
       this.currentColorVariants[idx].img = "";
+      this.currentColorVariants[idx]._inheritedFromPrimary = false;
       this.renderColorVariants();
       this.showToast("Variant photo reset.");
     }
@@ -527,15 +639,39 @@ window.AdminApp = window.AdminApp || {
     }
 
     let successCount = 0;
-    for (const file of files) {
-      try {
-        const data = await this.uploadToCloudinary(file, "dazzle_by_dua/products");
-        this.currentColorVariants[idx].images.push(data.secure_url);
-        successCount++;
-        this.renderColorVariants();
-      } catch (err) {
-        console.error("Variant gallery upload error:", err);
-        this.showToast("Upload failed (" + file.name + "): " + err.message, "error");
+    const errors = [];
+    this._activeUploads = (this._activeUploads || 0) + 1;
+    try {
+      for (const file of files) {
+        try {
+          const data = await this.uploadToCloudinary(file, "dazzle_by_dua/products");
+          const uploadedUrl = data.secure_url || data.url;
+          if (!uploadedUrl) throw new Error("Server did not return an image URL.");
+          this.currentColorVariants[idx].images.push(uploadedUrl);
+          this.currentColorVariants[idx]._autoFromLegacy = false;
+          successCount++;
+          this.renderColorVariants();
+        } catch (err) {
+          console.error("Variant gallery upload error:", err);
+          errors.push(err.message || "Upload failed");
+          this.showToast("Upload failed (" + file.name + "): " + err.message, "error");
+        }
+      }
+    } finally {
+      this._activeUploads = Math.max(0, (this._activeUploads || 1) - 1);
+    }
+
+    const updatedStatusEl = document.getElementById("cv-gallery-status-" + idx);
+    if (updatedStatusEl) {
+      if (successCount > 0 && errors.length === 0) {
+        updatedStatusEl.className = "upload-status success";
+        updatedStatusEl.innerHTML = '<i class="fa fa-check-circle"></i> Added ' + successCount + ' angle photo(s).';
+      } else if (successCount > 0) {
+        updatedStatusEl.className = "upload-status error";
+        updatedStatusEl.innerHTML = '<i class="fa fa-exclamation-triangle"></i> Added ' + successCount + ', ' + errors.length + ' failed.';
+      } else {
+        updatedStatusEl.className = "upload-status error";
+        updatedStatusEl.innerHTML = '<i class="fa fa-exclamation-circle"></i> ' + (errors[0] || 'Upload failed');
       }
     }
 
@@ -921,11 +1057,46 @@ window.AdminApp = window.AdminApp || {
     }
   },
 
+  _populateProductCategoryOptions(selectedValue = "necklaces") {
+    const select = document.getElementById("prod-category");
+    if (!select) return;
+    const cats = (window.DazzleStore && typeof DazzleStore.getCategories === "function") ? DazzleStore.getCategories() : [];
+    const defaultOpts = [
+      { id: "necklaces", name: "Necklaces" },
+      { id: "earrings", name: "Earrings" },
+      { id: "bracelets", name: "Bracelets" },
+      { id: "rings", name: "Rings" }
+    ];
+    const list = (Array.isArray(cats) && cats.length) ? cats : defaultOpts;
+    const normalizedSelected = (selectedValue || "necklaces").toLowerCase();
+
+    select.innerHTML = list.map(c => {
+      const cid = String(c.id || c.name || "").toLowerCase();
+      return `<option value="${cid}">${escapeHtml(c.name || cid)}</option>`;
+    }).join("");
+
+    if (normalizedSelected && !Array.from(select.options).some(opt => opt.value === normalizedSelected)) {
+      const extra = document.createElement("option");
+      extra.value = normalizedSelected;
+      extra.textContent = normalizedSelected.charAt(0).toUpperCase() + normalizedSelected.slice(1);
+      select.appendChild(extra);
+    }
+    select.value = normalizedSelected || (select.options[0] ? select.options[0].value : "necklaces");
+  },
+
   openAddProductModal() {
     this.editingProductId = null;
+    this._savingProduct = false;
+    this._activeUploads = 0;
     document.getElementById("modal-product-title").textContent = "Add New Product";
     document.getElementById("prod-form").reset();
     document.getElementById("prod-stock-check").checked = true;
+    this._populateProductCategoryOptions("necklaces");
+
+    const fileInput = document.getElementById("prod-file-input");
+    const galleryInput = document.getElementById("prod-gallery-file-input");
+    if (fileInput) fileInput.value = "";
+    if (galleryInput) galleryInput.value = "";
 
     // Default image preview
     const preview = document.getElementById("prod-img-preview");
@@ -943,20 +1114,41 @@ window.AdminApp = window.AdminApp || {
       statusEl.className = "upload-status";
       statusEl.innerHTML = `<span class="status-hint"><i class="fa fa-info-circle"></i> Ready to upload to Cloudinary</span>`;
     }
+    const galleryStatusEl = document.getElementById("prod-gallery-status");
+    if (galleryStatusEl) {
+      galleryStatusEl.className = "upload-status";
+      galleryStatusEl.innerHTML = "";
+    }
+
+    const submitBtn = document.getElementById("prod-submit-btn") || document.querySelector('#prod-form button[type="submit"]');
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = "Save Product &rarr;";
+    }
 
     document.getElementById("modal-product").classList.add("open");
   },
 
   openEditProductModal(id) {
     const p = DazzleStore.getProductById(id);
-    if (!p) return;
-    this.editingProductId = id;
+    if (!p) {
+      this.showToast("Could not find product to edit.", "error");
+      return;
+    }
+    this.editingProductId = p.id;
+    this._savingProduct = false;
+    this._activeUploads = 0;
+
+    const fileInput = document.getElementById("prod-file-input");
+    const galleryInput = document.getElementById("prod-gallery-file-input");
+    if (fileInput) fileInput.value = "";
+    if (galleryInput) galleryInput.value = "";
 
     document.getElementById("modal-product-title").textContent = `Edit Product: ${p.name}`;
     document.getElementById("prod-name").value = p.name || "";
-    document.getElementById("prod-price").value = p.price || "";
-    document.getElementById("prod-old-price").value = p.oldPrice || "";
-    document.getElementById("prod-category").value = (p.category || "necklaces").toLowerCase();
+    document.getElementById("prod-price").value = (p.price !== undefined && p.price !== null) ? p.price : "";
+    document.getElementById("prod-old-price").value = (p.oldPrice !== undefined && p.oldPrice !== null && Number(p.oldPrice) > 0) ? p.oldPrice : "";
+    this._populateProductCategoryOptions((p.category || "necklaces").toLowerCase());
     document.getElementById("prod-sku").value = p.sku || `DBD-${p.id}`;
     document.getElementById("prod-stock-check").checked = !!p.inStock;
     document.getElementById("prod-img").value = p.img || "product_flower_necklace.jpg";
@@ -973,12 +1165,18 @@ window.AdminApp = window.AdminApp || {
     document.getElementById("prod-dimensions").value = p.dimensions || "";
     document.getElementById("prod-variants").value = (p.variants || []).join(", ");
     if (p.colorVariants && Array.isArray(p.colorVariants) && p.colorVariants.length > 0) {
-      this.currentColorVariants = JSON.parse(JSON.stringify(p.colorVariants));
+      this.currentColorVariants = JSON.parse(JSON.stringify(p.colorVariants)).map(cv => ({
+        ...cv,
+        _autoFromLegacy: false,
+        _inheritedFromPrimary: false
+      }));
     } else if (p.variants && Array.isArray(p.variants) && p.variants.length > 0) {
       this.currentColorVariants = p.variants.map((v, idx) => ({
         color: v,
         img: idx === 0 ? (p.img || '') : '',
-        images: []
+        images: [],
+        _autoFromLegacy: true,
+        _inheritedFromPrimary: idx === 0
       }));
     } else {
       this.currentColorVariants = [];
@@ -999,81 +1197,137 @@ window.AdminApp = window.AdminApp || {
       statusEl.className = "upload-status" + (isCloudinary ? " success" : "");
       statusEl.innerHTML = isCloudinary ? `<i class="fa fa-cloud"></i> Hosted on Cloudinary` : `<span class="status-hint"><i class="fa fa-info-circle"></i> Upload to replace with Cloudinary image</span>`;
     }
+    const galleryStatusEl = document.getElementById("prod-gallery-status");
+    if (galleryStatusEl) {
+      galleryStatusEl.className = "upload-status";
+      galleryStatusEl.innerHTML = "";
+    }
+
+    const submitBtn = document.getElementById("prod-submit-btn") || document.querySelector('#prod-form button[type="submit"]');
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = "Save Changes &rarr;";
+    }
 
     document.getElementById("modal-product").classList.add("open");
   },
 
   async saveProductForm(e) {
-    e.preventDefault();
-    const name = document.getElementById("prod-name").value.trim();
-    const price = parseInt(document.getElementById("prod-price").value, 10) || 0;
-    const oldPrice = parseInt(document.getElementById("prod-old-price").value, 10) || 0;
-    const category = document.getElementById("prod-category").value;
-    const sku = document.getElementById("prod-sku").value.trim() || `DBD-${Date.now().toString().slice(-4)}`;
-    const inStock = document.getElementById("prod-stock-check").checked;
-    const img = document.getElementById("prod-img").value.trim() || "product_flower_necklace.jpg";
+    if (e) e.preventDefault();
+    if (this._savingProduct) return;
 
-    const badges = [];
-    if (document.getElementById("badge-bestseller").checked) badges.push("bestseller");
-    if (document.getElementById("badge-new").checked) badges.push("new");
-    if (document.getElementById("badge-sale").checked) badges.push("sale");
-    if (document.getElementById("badge-offer").checked) badges.push("offer");
-
-    const material = document.getElementById("prod-material").value.trim();
-    const dimensions = document.getElementById("prod-dimensions").value.trim();
-    const variantsRaw = document.getElementById("prod-variants").value.trim();
-    const colorVariants = (this.currentColorVariants || [])
-      .map(cv => ({
-        color: (cv.color || '').trim(),
-        img: (cv.img || '').trim() || finalImg,
-        images: Array.isArray(cv.images) ? cv.images.filter(Boolean) : []
-      }))
-      .filter(cv => cv.color || cv.img);
-    const variants = colorVariants.length > 0
-      ? colorVariants.map(cv => cv.color || "Standard")
-      : (variantsRaw ? variantsRaw.split(",").map(v => v.trim()).filter(Boolean) : ["18K Champagne Gold"]);
-    const desc = document.getElementById("prod-desc").value.trim();
-
-    // Ensure main display image reflects gallery uploads if primary was default placeholder
-    let finalImg = img;
-    const isDefault = !finalImg || finalImg === "product_flower_necklace.jpg" || !finalImg.startsWith("http");
-    if (isDefault && this.currentProductGallery && this.currentProductGallery.length) {
-      const firstCloud = this.currentProductGallery.find(im => typeof im === "string" && im.startsWith("http"));
-      if (firstCloud) finalImg = firstCloud;
-      else if (this.currentProductGallery[0]) finalImg = this.currentProductGallery[0];
+    if (this._activeUploads > 0) {
+      this.showToast("Please wait for image upload(s) to finish before saving.", "error");
+      return;
     }
 
-    const productPayload = {
-      name,
-      price,
-      oldPrice,
-      category,
-      sku,
-      inStock,
-      img: finalImg,
-      badges,
-      material,
-      dimensions,
-      variants,
-      colorVariants,
-      description: desc,
-      images: (this.currentProductGallery && this.currentProductGallery.length) ? this.currentProductGallery : [finalImg]
-    };
+    const formEl = (e && e.target) ? e.target : document.getElementById("prod-form");
+    const submitBtn = document.getElementById("prod-submit-btn") ||
+      (formEl ? formEl.querySelector('button[type="submit"]') : null) ||
+      document.querySelector('#modal-product .btn-gold');
+    const originalBtnHtml = submitBtn ? submitBtn.innerHTML : "Save Product &rarr;";
 
-    const submitBtn = e.target.querySelector('button[type="submit"]') || document.querySelector('#modal-product .btn-gold');
+    this._savingProduct = true;
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = "Saving to MongoDB...";
+      submitBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Saving to MongoDB...';
     }
 
     try {
-      if (this.editingProductId) {
+      const name = document.getElementById("prod-name").value.trim();
+      if (!name) {
+        document.getElementById("prod-name").focus();
+        throw new Error("Product name is required.");
+      }
+
+      const priceRaw = String(document.getElementById("prod-price").value ?? "").trim();
+      const price = parseFloat(priceRaw);
+      if (priceRaw === "" || isNaN(price) || price < 0) {
+        document.getElementById("prod-price").focus();
+        throw new Error("Please enter a valid sale price.");
+      }
+
+      const oldPriceRaw = String(document.getElementById("prod-old-price").value ?? "").trim();
+      const oldPrice = oldPriceRaw === "" ? null : parseFloat(oldPriceRaw);
+      if (oldPrice !== null && (isNaN(oldPrice) || oldPrice < 0)) {
+        document.getElementById("prod-old-price").focus();
+        throw new Error("Please enter a valid original price.");
+      }
+
+      const category = (document.getElementById("prod-category").value || "necklaces").trim();
+      const sku = document.getElementById("prod-sku").value.trim() || `DBD-${Date.now().toString().slice(-4)}`;
+      const inStock = document.getElementById("prod-stock-check").checked;
+      const img = document.getElementById("prod-img").value.trim() || "product_flower_necklace.jpg";
+
+      const badges = [];
+      if (document.getElementById("badge-bestseller").checked) badges.push("bestseller");
+      if (document.getElementById("badge-new").checked) badges.push("new");
+      if (document.getElementById("badge-sale").checked) badges.push("sale");
+      if (document.getElementById("badge-offer").checked) badges.push("offer");
+
+      const material = document.getElementById("prod-material").value.trim();
+      const dimensions = document.getElementById("prod-dimensions").value.trim();
+      const variantsRaw = document.getElementById("prod-variants").value.trim();
+      const desc = document.getElementById("prod-desc").value.trim();
+
+      // Ensure main display image is resolved BEFORE colorVariants uses it
+      let finalImg = img;
+      const isDefault = !finalImg || finalImg === "product_flower_necklace.jpg" || !finalImg.startsWith("http");
+      if (isDefault && this.currentProductGallery && this.currentProductGallery.length) {
+        const firstCloud = this.currentProductGallery.find(im => typeof im === "string" && im.startsWith("http"));
+        if (firstCloud) finalImg = firstCloud;
+        else if (this.currentProductGallery[0]) finalImg = this.currentProductGallery[0];
+      }
+
+      const rawVariants = Array.isArray(this.currentColorVariants) ? this.currentColorVariants : [];
+      const hasCustomVariantMedia = rawVariants.some(cv =>
+        !cv._autoFromLegacy ||
+        (!cv._inheritedFromPrimary && (cv.img || "").trim().length > 0) ||
+        (Array.isArray(cv.images) && cv.images.filter(Boolean).length > 0)
+      );
+
+      const cleanedColorVariants = rawVariants
+        .map(cv => ({
+          color: (cv.color || "").trim(),
+          img: (cv.img || "").trim() || finalImg,
+          images: Array.isArray(cv.images) ? cv.images.filter(Boolean) : []
+        }))
+        .filter(cv => cv.color || cv.img);
+
+      const colorVariants = hasCustomVariantMedia ? cleanedColorVariants : [];
+      const variants = cleanedColorVariants.length > 0
+        ? cleanedColorVariants.map(cv => cv.color || "Standard")
+        : (variantsRaw ? variantsRaw.split(",").map(v => v.trim()).filter(Boolean) : ["18K Champagne Gold"]);
+
+      const finalImages = (this.currentProductGallery && this.currentProductGallery.length)
+        ? [...this.currentProductGallery]
+        : [finalImg];
+
+      const productPayload = {
+        name,
+        price,
+        oldPrice,
+        category,
+        sku,
+        inStock,
+        img: finalImg,
+        badges,
+        material,
+        dimensions,
+        variants,
+        colorVariants,
+        description: desc,
+        images: finalImages
+      };
+
+      if (this.editingProductId !== null && this.editingProductId !== undefined) {
         await DazzleStore.updateProduct(this.editingProductId, productPayload);
         this.showToast(`✦ Product "${name}" updated successfully in MongoDB!`);
       } else {
         await DazzleStore.addProduct(productPayload);
         this.showToast(`✦ New product "${name}" added to collection and saved to MongoDB!`);
       }
+      this.editingProductId = null;
       this.closeModal("modal-product");
       this.renderProducts();
       this.renderDashboard();
@@ -1082,9 +1336,10 @@ window.AdminApp = window.AdminApp || {
       console.error("Save product error:", err);
       this.showToast(`Error saving product: ${err.message || err}`, "error");
     } finally {
+      this._savingProduct = false;
       if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = "Save Product";
+        submitBtn.innerHTML = originalBtnHtml;
       }
     }
   },
