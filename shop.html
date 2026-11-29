@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <!-- Google Analytics 4 - Dazzle by Dua -->
@@ -546,7 +546,27 @@ function renderShop() {
   } else if (sortVal === 'price-desc') {
     prods.sort((a,b) => b.price - a.price);
   } else if (sortVal === 'rating') {
-    prods.sort((a,b) => b.rating - a.rating);
+    const toFiniteNum = (val) => {
+      if (val === null || val === undefined || val === '') return 0;
+      const n = Number(val);
+      return Number.isFinite(n) ? n : 0;
+    };
+    prods.sort((a, b) => {
+      const aReviews = Math.max(0, toFiniteNum(a.reviews));
+      const bReviews = Math.max(0, toFiniteNum(b.reviews));
+      const aHasReviews = aReviews > 0 ? 1 : 0;
+      const bHasReviews = bReviews > 0 ? 1 : 0;
+      if (bHasReviews !== aHasReviews) return bHasReviews - aHasReviews;
+
+      const aRating = toFiniteNum(a.rating);
+      const bRating = toFiniteNum(b.rating);
+      if (bRating !== aRating) return bRating - aRating;
+
+      if (bReviews !== aReviews) return bReviews - aReviews;
+
+      const idDiff = toFiniteNum(b.id) - toFiniteNum(a.id);
+      return idDiff !== 0 ? idDiff : String(b.id ?? '').localeCompare(String(a.id ?? ''));
+    });
   } else if (sortVal === 'newest') {
     prods.sort((a,b) => {
       const aNew = (a.badges || []).includes('new') ? 1 : 0;

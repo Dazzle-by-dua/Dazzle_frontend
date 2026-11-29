@@ -2063,7 +2063,424 @@ function prefillAuthenticatedCheckout() {
   }
 }
 
+// ---- Custom Luxury Dropdowns (Replaces Native Select Popups) ----
+const initCustomSelects = (() => {
+  let selectCounter = 0;
+  let activeDropdown = null;
+  let globalListenersBound = false;
+
+  const valueDescriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+  const indexDescriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "selectedIndex");
+
+  function closeActiveDropdown(restoreFocus = false) {
+    if (!activeDropdown) return;
+    const current = activeDropdown;
+    activeDropdown = null;
+    current.trigger.classList.remove("is-open");
+    current.trigger.setAttribute("aria-expanded", "false");
+    if (current.wrapper) current.wrapper.classList.remove("is-open");
+    current.menu.classList.remove("is-open", "is-dropup");
+    current.menu.hidden = true;
+    current.focusedIdx = -1;
+    if (restoreFocus) {
+      try { current.trigger.focus({ preventScroll: true }); } catch (e) {}
+    }
+  }
+
+  function positionDropdown(ctx) {
+    const { anchorEl, menu, isShop } = ctx;
+    if (!anchorEl || !menu || menu.hidden) return;
+
+    const rect = anchorEl.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth;
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    const edgePad = 12;
+    const gap = 6;
+
+    // Close if anchor has scrolled completely off-screen
+    if (rect.bottom < 0 || rect.top > vh) {
+      closeActiveDropdown(false);
+      return;
+    }
+
+    const maxAllowedW = Math.max(160, vw - edgePad * 2);
+    if (isShop) {
+      const minW = Math.min(Math.max(rect.width, 200), maxAllowedW);
+      menu.style.minWidth = `${minW}px`;
+      menu.style.width = "max-content";
+      menu.style.maxWidth = `${maxAllowedW}px`;
+    } else {
+      const targetW = Math.min(rect.width, maxAllowedW);
+      menu.style.width = `${targetW}px`;
+      menu.style.minWidth = `${targetW}px`;
+      menu.style.maxWidth = `${maxAllowedW}px`;
+    }
+
+    menu.style.maxHeight = "300px";
+    const menuRect = menu.getBoundingClientRect();
+    const naturalHeight = Math.min(menu.scrollHeight || menuRect.height || 200, 300);
+    const actualWidth = Math.min(menuRect.width || rect.width, maxAllowedW);
+
+    const spaceBelow = vh - rect.bottom - edgePad;
+    const spaceAbove = rect.top - edgePad;
+    const openUp = spaceBelow < Math.min(naturalHeight, 180) && spaceAbove > spaceBelow;
+
+    const availableSpace = Math.max(120, (openUp ? spaceAbove : spaceBelow) - gap);
+    const maxHeight = Math.min(300, availableSpace);
+    menu.style.maxHeight = `${maxHeight}px`;
+
+    const renderedHeight = Math.min(naturalHeight, maxHeight);
+    const top = openUp
+      ? Math.max(edgePad, rect.top - gap - renderedHeight)
+      : Math.min(vh - edgePad - renderedHeight, rect.bottom + gap);
+
+    let left = rect.left;
+    if (left + actualWidth > vw - edgePad) {
+      left = rect.right - actualWidth;
+    }
+    left = Math.max(edgePad, Math.min(left, vw - actualWidth - edgePad));
+
+    menu.style.top = `${Math.round(top)}px`;
+    menu.style.left = `${Math.round(left)}px`;
+    menu.classList.toggle("is-dropup", openUp);
+  }
+
+  function bindGlobalListeners() {
+    if (globalListenersBound) return;
+    globalListenersBound = true;
+
+    document.addEventListener("pointerdown", (e) => {
+      if (!activeDropdown) return;
+      const t = e.target;
+      if (activeDropdown.menu.contains(t) || activeDropdown.anchorEl.contains(t) || activeDropdown.trigger.contains(t)) {
+        return;
+      }
+      closeActiveDropdown(false);
+    }, true);
+
+    window.addEventListener("resize", () => {
+      if (activeDropdown) positionDropdown(activeDropdown);
+    });
+
+    window.addEventListener("scroll", (e) => {
+      if (!activeDropdown) return;
+      if (e.target && activeDropdown.menu.contains(e.target)) return;
+      positionDropdown(activeDropdown);
+    }, true);
+
+    document.addEventListener("keydown", (e) => {
+      if (!activeDropdown) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeActiveDropdown(true);
+      } else if (e.key === "Tab") {
+        closeActiveDropdown(false);
+      }
+    });
+  }
+
+  function enhanceSelect(selectEl) {
+    if (!selectEl || selectEl.dataset.dazzleEnhanced === "1") return;
+    if (selectEl.multiple || (selectEl.size && selectEl.size > 1)) return;
+
+    selectEl.dataset.dazzleEnhanced = "1";
+    const uid = ++selectCounter;
+    const menuId = `dazzle-select-menu-${uid}`;
+    const triggerId = `dazzle-select-trigger-${uid}`;
+
+    const isShop = selectEl.classList.contains("shop-select");
+    const isPolicy = selectEl.classList.contains("policy-select");
+    const isForm = !isShop && !isPolicy;
+
+    const wrapper = isShop
+      ? selectEl.closest(".filter-select-wrapper")
+      : (isPolicy ? selectEl.closest(".policy-dropdown-wrapper") : null);
+
+    // Hide native <select> from touch, pointer, and focus so Android Chrome never triggers native popup
+    selectEl.classList.add("dazzle-native-select-hidden");
+    selectEl.setAttribute("tabindex", "-1");
+    selectEl.setAttribute("aria-hidden", "true");
+
+    // Build custom trigger button
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.id = triggerId;
+    trigger.className = "dazzle-select-trigger " + (
+      isShop ? "dazzle-select-trigger--shop"
+      : isPolicy ? "dazzle-select-trigger--policy"
+      : "dazzle-select-trigger--form"
+    );
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-controls", menuId);
+
+    const ariaLabel = selectEl.getAttribute("aria-label");
+    if (ariaLabel) trigger.setAttribute("aria-label", ariaLabel);
+
+    const valueSpan = document.createElement("span");
+    valueSpan.className = "dazzle-select-value";
+    trigger.appendChild(valueSpan);
+
+    if (!isPolicy) {
+      const chevron = document.createElement("span");
+      chevron.className = "dazzle-select-chevron";
+      chevron.setAttribute("aria-hidden", "true");
+      chevron.innerHTML = '<svg width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1L5 5L9 1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      trigger.appendChild(chevron);
+    }
+
+    selectEl.insertAdjacentElement("afterend", trigger);
+
+    // Re-point any <label for="selectId"> to the custom trigger so tapping label never activates native select
+    if (selectEl.id) {
+      const escapedId = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(selectEl.id) : selectEl.id;
+      document.querySelectorAll(`label[for="${escapedId}"]`).forEach((lbl) => {
+        lbl.htmlFor = triggerId;
+      });
+    }
+
+    // Build floating menu portal on document.body
+    const menu = document.createElement("ul");
+    menu.id = menuId;
+    menu.className = "dazzle-select-menu";
+    menu.setAttribute("role", "listbox");
+    menu.hidden = true;
+    document.body.appendChild(menu);
+
+    const anchorEl = wrapper || trigger;
+    const ctx = {
+      selectEl,
+      trigger,
+      valueSpan,
+      menu,
+      wrapper,
+      anchorEl,
+      isShop,
+      isPolicy,
+      isForm,
+      optionButtons: [],
+      focusedIdx: -1
+    };
+
+    function syncSelectedUI() {
+      const opts = selectEl.options;
+      const selIdx = selectEl.selectedIndex >= 0 ? selectEl.selectedIndex : 0;
+      const selOpt = opts[selIdx];
+
+      valueSpan.textContent = selOpt ? selOpt.textContent.trim() : "";
+      if (isForm) {
+        trigger.classList.toggle("is-placeholder", !selOpt || selOpt.value === "");
+      }
+
+      ctx.optionButtons.forEach((btn, idx) => {
+        const isSel = idx === selIdx;
+        btn.classList.toggle("is-selected", isSel);
+        btn.setAttribute("aria-selected", isSel ? "true" : "false");
+      });
+    }
+
+    function setFocusedOption(idx) {
+      ctx.optionButtons.forEach((b, i) => b.classList.toggle("is-focused", i === idx));
+      ctx.focusedIdx = idx;
+      if (idx >= 0 && ctx.optionButtons[idx]) {
+        ctx.optionButtons[idx].scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    function selectOptionByIndex(idx, restoreFocus = false) {
+      const prevIdx = selectEl.selectedIndex;
+      const prevVal = valueDescriptor.get.call(selectEl);
+      indexDescriptor.set.call(selectEl, idx);
+      const nextVal = valueDescriptor.get.call(selectEl);
+
+      syncSelectedUI();
+      closeActiveDropdown(restoreFocus);
+
+      if (prevIdx !== idx || prevVal !== nextVal) {
+        selectEl.dispatchEvent(new Event("input", { bubbles: true }));
+        selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+
+    function buildOptions() {
+      menu.innerHTML = "";
+      ctx.optionButtons = [];
+      const opts = Array.from(selectEl.options);
+      opts.forEach((opt, idx) => {
+        const li = document.createElement("li");
+        li.setAttribute("role", "presentation");
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "dazzle-select-option";
+        btn.setAttribute("role", "option");
+        btn.dataset.value = opt.value;
+        btn.dataset.index = String(idx);
+        if (opt.disabled) {
+          btn.classList.add("is-disabled");
+          btn.disabled = true;
+        }
+
+        const labelSpan = document.createElement("span");
+        labelSpan.className = "dazzle-select-option-label";
+        labelSpan.textContent = opt.textContent.trim();
+
+        const checkSpan = document.createElement("span");
+        checkSpan.className = "dazzle-select-check";
+        checkSpan.setAttribute("aria-hidden", "true");
+        checkSpan.textContent = "✓";
+
+        btn.appendChild(labelSpan);
+        btn.appendChild(checkSpan);
+
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (opt.disabled) return;
+          selectOptionByIndex(idx, false);
+        });
+
+        li.appendChild(btn);
+        menu.appendChild(li);
+        ctx.optionButtons.push(btn);
+      });
+      syncSelectedUI();
+      if (activeDropdown === ctx) {
+        positionDropdown(ctx);
+      }
+    }
+
+    function openMenu() {
+      if (selectEl.disabled || ctx.optionButtons.length === 0) return;
+      if (activeDropdown === ctx) return;
+      closeActiveDropdown(false);
+      activeDropdown = ctx;
+      menu.hidden = false;
+      trigger.classList.add("is-open");
+      trigger.setAttribute("aria-expanded", "true");
+      if (wrapper) wrapper.classList.add("is-open");
+      positionDropdown(ctx);
+      requestAnimationFrame(() => {
+        if (activeDropdown === ctx) {
+          menu.classList.add("is-open");
+          const selIdx = selectEl.selectedIndex >= 0 ? selectEl.selectedIndex : 0;
+          setFocusedOption(selIdx);
+        }
+      });
+    }
+
+    function toggleMenu() {
+      if (activeDropdown === ctx) {
+        closeActiveDropdown(false);
+      } else {
+        openMenu();
+      }
+    }
+
+    trigger.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleMenu();
+    });
+
+    if (wrapper) {
+      wrapper.addEventListener("click", (e) => {
+        if (trigger.contains(e.target) || menu.contains(e.target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        toggleMenu();
+        try { trigger.focus({ preventScroll: true }); } catch (err) {}
+      });
+    }
+
+    trigger.addEventListener("keydown", (e) => {
+      const enabledIndices = ctx.optionButtons
+        .map((b, i) => (!b.disabled ? i : -1))
+        .filter((i) => i !== -1);
+      if (enabledIndices.length === 0) return;
+
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (activeDropdown !== ctx) {
+          openMenu();
+          return;
+        }
+        const curPos = enabledIndices.indexOf(ctx.focusedIdx);
+        const nextPos = e.key === "ArrowDown"
+          ? (curPos + 1) % enabledIndices.length
+          : (curPos <= 0 ? enabledIndices.length - 1 : curPos - 1);
+        setFocusedOption(enabledIndices[nextPos]);
+      } else if (e.key === "Home" && activeDropdown === ctx) {
+        e.preventDefault();
+        setFocusedOption(enabledIndices[0]);
+      } else if (e.key === "End" && activeDropdown === ctx) {
+        e.preventDefault();
+        setFocusedOption(enabledIndices[enabledIndices.length - 1]);
+      } else if ((e.key === "Enter" || e.key === " ") && activeDropdown === ctx) {
+        e.preventDefault();
+        if (ctx.focusedIdx >= 0) {
+          selectOptionByIndex(ctx.focusedIdx, true);
+        } else {
+          closeActiveDropdown(true);
+        }
+      }
+    });
+
+    // Keep UI synced if JS updates select.value, select.selectedIndex, or options
+    if (valueDescriptor && valueDescriptor.configurable) {
+      Object.defineProperty(selectEl, "value", {
+        configurable: true,
+        get() {
+          return valueDescriptor.get.call(this);
+        },
+        set(val) {
+          valueDescriptor.set.call(this, val);
+          syncSelectedUI();
+        }
+      });
+    }
+
+    if (indexDescriptor && indexDescriptor.configurable) {
+      Object.defineProperty(selectEl, "selectedIndex", {
+        configurable: true,
+        get() {
+          return indexDescriptor.get.call(this);
+        },
+        set(idx) {
+          indexDescriptor.set.call(this, idx);
+          syncSelectedUI();
+        }
+      });
+    }
+
+    const observer = new MutationObserver(() => {
+      buildOptions();
+    });
+    observer.observe(selectEl, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["selected", "disabled", "label"]
+    });
+
+    selectEl.addEventListener("change", syncSelectedUI);
+    if (selectEl.form) {
+      selectEl.form.addEventListener("reset", () => setTimeout(syncSelectedUI, 0));
+    }
+
+    buildOptions();
+  }
+
+  return function initCustomSelectsImpl() {
+    if (!document.querySelector('link[href*="styles.css"]')) return;
+    bindGlobalListeners();
+    document.querySelectorAll("select").forEach(enhanceSelect);
+  };
+})();
+window.initCustomSelects = initCustomSelects;
+
 document.addEventListener("DOMContentLoaded", () => {
+  initCustomSelects();
   initMobileMenu();
   initCustomerAuthUI();
   syncAuthenticatedCustomerOrders();

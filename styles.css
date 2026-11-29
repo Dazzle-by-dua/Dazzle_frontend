@@ -1802,3 +1802,262 @@ footer{background:var(--black);color:rgba(255,255,255,.75);padding:5rem 0 2rem;}
     padding: 1rem 1.25rem 1.25rem;
   }
 }
+
+/* ========================================================
+   Custom Luxury Dropdowns (Replaces Native Select Popups)
+   ======================================================== */
+.dazzle-native-select-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.dazzle-select-trigger {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-family: "Montserrat", sans-serif;
+  color: var(--text-dark);
+  background: transparent;
+  border: none;
+  outline: none;
+  text-align: left;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: all var(--transition);
+}
+
+.dazzle-select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.dazzle-select-chevron {
+  flex-shrink: 0;
+  width: 0.75rem;
+  height: 0.75rem;
+  color: var(--gold);
+  transition: transform 0.22s ease, color 0.22s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dazzle-select-trigger.is-open .dazzle-select-chevron {
+  transform: rotate(180deg);
+  color: var(--gold-hover);
+}
+
+/* Variant 1: Shop Filter & Sort Pills */
+.dazzle-select-trigger--shop {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-dark);
+  padding: 0.1rem 0.15rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.filter-select-wrapper {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.filter-select-wrapper.is-open {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(212, 175, 124, 0.14);
+}
+
+/* Variant 2: Form Selects (.form-select) */
+.dazzle-select-trigger--form {
+  width: 100%;
+  padding: 0.85rem 1.1rem;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  font-weight: 500;
+  background: var(--white);
+  color: var(--text-dark);
+  box-sizing: border-box;
+}
+
+.dazzle-select-trigger--form.is-placeholder .dazzle-select-value {
+  color: var(--text-light);
+}
+
+.dazzle-select-trigger--form:hover,
+.dazzle-select-trigger--form:focus-visible,
+.dazzle-select-trigger--form.is-open {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(212, 175, 124, 0.12);
+}
+
+/* Variant 3: Mobile Policy Selector (.policy-select) */
+.dazzle-select-trigger--policy {
+  width: 100%;
+  font-family: "Playfair Display", serif;
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--text-dark);
+  padding: 0.55rem 2.25rem 0.55rem 0.35rem;
+  min-width: 0;
+}
+
+.policy-dropdown-wrapper {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.policy-dropdown-wrapper.is-open {
+  border-color: var(--gold-hover);
+  box-shadow: 0 6px 24px rgba(212, 175, 124, 0.35);
+}
+
+.policy-dropdown-wrapper.is-open .policy-select-icon {
+  transform: rotate(180deg);
+  color: var(--gold-hover);
+}
+
+/* Floating Luxury Dropdown Menu */
+.dazzle-select-menu {
+  position: fixed;
+  z-index: 9999;
+  background: var(--ivory);
+  border: 1.5px solid rgba(212, 175, 124, 0.65);
+  border-radius: 14px;
+  box-shadow: 0 14px 40px rgba(45, 36, 30, 0.14), 0 3px 12px rgba(212, 175, 124, 0.18);
+  padding: 0.38rem;
+  margin: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  box-sizing: border-box;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
+}
+
+.dazzle-select-menu.is-open {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.dazzle-select-menu.is-dropup {
+  transform: translateY(4px);
+}
+
+.dazzle-select-menu.is-dropup.is-open {
+  transform: translateY(0);
+}
+
+.dazzle-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.62rem 0.85rem;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-dark);
+  font-family: "Montserrat", sans-serif;
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.dazzle-select-option:hover,
+.dazzle-select-option.is-focused {
+  background: var(--beige);
+  color: var(--text-dark);
+}
+
+.dazzle-select-option.is-selected {
+  background: rgba(212, 175, 124, 0.16);
+  color: var(--gold-hover);
+  font-weight: 600;
+}
+
+.dazzle-select-option.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.dazzle-select-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.dazzle-select-check {
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--gold-hover);
+  opacity: 0;
+}
+
+.dazzle-select-option.is-selected .dazzle-select-check {
+  opacity: 1;
+}
+
+@media (max-width: 640px) {
+  .dazzle-select-trigger--shop {
+    font-size: 0.75rem;
+    justify-content: flex-end;
+    gap: 0.3rem;
+  }
+
+  .dazzle-select-trigger--shop .dazzle-select-value {
+    flex: 0 1 auto;
+  }
+
+  .dazzle-select-trigger--form {
+    padding: 0.75rem 0.85rem;
+    font-size: 0.92rem;
+  }
+
+  .dazzle-select-option {
+    padding: 0.72rem 0.9rem;
+    font-size: 0.86rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .dazzle-select-trigger--shop {
+    font-size: 0.7rem;
+    gap: 0.22rem;
+  }
+
+  .dazzle-select-chevron {
+    width: 0.65rem;
+    height: 0.65rem;
+  }
+}
