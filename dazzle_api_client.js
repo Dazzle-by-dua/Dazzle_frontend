@@ -22,18 +22,170 @@
     BASE_URL: API_BASE_URL,
     STORAGE_AUTH_KEY: "dazzle_admin_session",
     STORAGE_CUSTOMER_KEY: "dazzle_customer_session",
+    STORAGE_CSRF_KEY: "dazzle_csrf_token",
     TIMEOUT_MS: 10000
   };
 
+  let _inMemoryCsrfToken = null;
+  let _migrationInFlight = { admin: null, customer: null };
+
+  function escapeHtml(value) {
+    if (value === null || value === undefined) return "";
+    return String(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;")
+      .replace(/`/g, "&#96;");
+  }
+
+  function sanitizeUrl(url, allowRelative = true) {
+    if (url === null || url === undefined) return "";
+    const raw = String(url).trim();
+    if (!raw) return "";
+    // Reject ASCII control chars / whitespace inside schemes (e.g. "java\nscript:")
+    const compact = raw.replace(/[\u0000-\u0020]+/g, "");
+    if (/^(?:javascript|vbscript|data|file):/i.test(compact)) {
+      return "";
+    }
+    if (/^https?:\/\//i.test(raw)) {
+      return raw;
+    }
+    if (allowRelative && (raw.startsWith("/") || raw.startsWith("./") || raw.startsWith("../") || raw.startsWith("#") || !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(compact))) {
+      // Disallow protocol-relative external redirects like "//evil.com"
+      if (raw.startsWith("//")) return "";
+      return raw;
+    }
+    return "";
+  }
+
+  function sanitizeRedirect(target, fallback = "index.html") {
+    if (!target || typeof target !== "string") return fallback;
+    const trimmed = target.trim();
+    if (!trimmed) return fallback;
+    try {
+      const compact = trimmed.replace(/[\u0000-\u0020]+/g, "");
+      if (/^(?:javascript|vbscript|data|file):/i.test(compact) || trimmed.startsWith("//")) {
+        return fallback;
+      }
+      if (typeof window !== "undefined" && window.location) {
+        const resolved = new URL(trimmed, window.location.href);
+        if (resolved.origin !== window.location.origin) {
+          return fallback;
+        }
+        return resolved.pathname + resolved.search + resolved.hash;
+      }
+    } catch (e) {
+      return fallback;
+    }
+    return fallback;
+  }
+
+  function setCsrfToken(token) {
+    _inMemoryCsrfToken = token ? String(token) : null;
+    try {
+      if (token) {
+        sessionStorage.setItem(API_CONFIG.STORAGE_CSRF_KEY, String(token));
+      } else {
+        sessionStorage.removeItem(API_CONFIG.STORAGE_CSRF_KEY);
+      }
+    } catch (e) {}
+  }
+
+  function getCsrfToken() {
+    if (_inMemoryCsrfToken) return _inMemoryCsrfToken;
+    try {
+      const stored = sessionStorage.getItem(API_CONFIG.STORAGE_CSRF_KEY);
+      if (stored) {
+        _inMemoryCsrfToken = stored;
+        return stored;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function ensureCsrfToken() {
+    const existing = getCsrfToken();
+    if (existing) return existing;
+    try {
+      const res = await fetch(`${API_CONFIG.BASE_URL}/api/auth/csrf`, {
+        method: "GET",
+        credentials: "include"
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (data && data.csrf_token) {
+          setCsrfToken(data.csrf_token);
+          return data.csrf_token;
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function _stripTokenFromStorageObj(key, storageObj) {
+    try {
+      const raw = storageObj.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && Object.prototype.hasOwnProperty.call(parsed, "token")) {
+        const legacyToken = parsed.token || null;
+        delete parsed.token;
+        storageObj.setItem(key, JSON.stringify(parsed));
+        return legacyToken;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function migrateLegacySessionsIfNeeded() {
+    if (typeof fetch !== "function") return;
+    const checks = [
+      { kind: "admin", key: API_CONFIG.STORAGE_AUTH_KEY, endpoint: "/api/auth/session/migrate" },
+      { kind: "customer", key: API_CONFIG.STORAGE_CUSTOMER_KEY, endpoint: "/api/customer/auth/session/migrate" }
+    ];
+    for (const cfg of checks) {
+      let legacyToken = null;
+      try {
+        legacyToken = _stripTokenFromStorageObj(cfg.key, sessionStorage) || _stripTokenFromStorageObj(cfg.key, localStorage) || legacyToken;
+      } catch (e) {}
+      if (legacyToken && !_migrationInFlight[cfg.kind]) {
+        _migrationInFlight[cfg.kind] = fetch(`${API_CONFIG.BASE_URL}${cfg.endpoint}`, {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${legacyToken}`, "X-Auth-Mode": "cookie" },
+          credentials: "include"
+        })
+          .then(async (r) => {
+            if (r.ok) {
+              const d = await r.json().catch(() => ({}));
+              if (d && d.csrf_token) setCsrfToken(d.csrf_token);
+            }
+          })
+          .catch(() => {});
+      }
+      if (_migrationInFlight[cfg.kind]) {
+        await _migrationInFlight[cfg.kind];
+      }
+    }
+  }
+
   /**
-   * Helper to retrieve active customer session token
+   * Read sanitized session metadata without exposing any secret JWT
    */
-  function getCustomerToken() {
+  function getCustomerSessionMeta() {
     try {
       const sessStr = sessionStorage.getItem(API_CONFIG.STORAGE_CUSTOMER_KEY) || localStorage.getItem(API_CONFIG.STORAGE_CUSTOMER_KEY);
       if (sessStr) {
         const sess = JSON.parse(sessStr);
-        return sess.token || null;
+        if (sess && sess.token) {
+          delete sess.token;
+          try {
+            if (sessionStorage.getItem(API_CONFIG.STORAGE_CUSTOMER_KEY)) sessionStorage.setItem(API_CONFIG.STORAGE_CUSTOMER_KEY, JSON.stringify(sess));
+            if (localStorage.getItem(API_CONFIG.STORAGE_CUSTOMER_KEY)) localStorage.setItem(API_CONFIG.STORAGE_CUSTOMER_KEY, JSON.stringify(sess));
+          } catch (err) {}
+        }
+        return sess;
       }
     } catch (e) {
       console.warn("Could not read customer auth session:", e);
@@ -41,15 +193,19 @@
     return null;
   }
 
-  /**
-   * Helper to retrieve active JWT token from AdminAuth or Storage
-   */
-  function getAuthToken() {
+  function getAdminSessionMeta() {
     try {
-      const sessStr = localStorage.getItem(API_CONFIG.STORAGE_AUTH_KEY) || sessionStorage.getItem(API_CONFIG.STORAGE_AUTH_KEY);
+      const sessStr = sessionStorage.getItem(API_CONFIG.STORAGE_AUTH_KEY) || localStorage.getItem(API_CONFIG.STORAGE_AUTH_KEY);
       if (sessStr) {
         const sess = JSON.parse(sessStr);
-        return sess.token || null;
+        if (sess && sess.token) {
+          delete sess.token;
+          try {
+            if (sessionStorage.getItem(API_CONFIG.STORAGE_AUTH_KEY)) sessionStorage.setItem(API_CONFIG.STORAGE_AUTH_KEY, JSON.stringify(sess));
+            if (localStorage.getItem(API_CONFIG.STORAGE_AUTH_KEY)) localStorage.setItem(API_CONFIG.STORAGE_AUTH_KEY, JSON.stringify(sess));
+          } catch (err) {}
+        }
+        return sess;
       }
     } catch (e) {
       console.warn("Could not read auth session:", e);
@@ -58,32 +214,32 @@
   }
 
   /**
-   * Core HTTP request handler
+   * Core HTTP request handler (HttpOnly cookie authenticated + Double-Submit CSRF)
    */
   async function request(endpoint, options = {}) {
+    await migrateLegacySessionsIfNeeded();
+
     const url = endpoint.startsWith("http") ? endpoint : `${API_CONFIG.BASE_URL}${endpoint}`;
+    const method = String(options.method || "GET").toUpperCase();
+    const isMutation = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
+
     const headers = {
-      "Content-Type": "application/json",
+      ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      "X-Auth-Mode": "cookie",
       ...(options.headers || {})
     };
 
-    const adminToken = getAuthToken();
-    const custToken = getCustomerToken();
-
-    // Attach customer token for customer endpoints, storefront orders, review eligibility, or storefront user operations
-    const isAdminPath = typeof window !== "undefined" && window.location && window.location.pathname.includes("/admin");
-    if (custToken && (!isAdminPath || endpoint.includes("/api/customer/"))) {
-      if (!headers["Authorization"]) {
-        headers["Authorization"] = `Bearer ${custToken}`;
+    // Never leave stale Authorization tokens around unless caller passed an explicit one
+    if (isMutation) {
+      const csrfTok = getCsrfToken() || (await ensureCsrfToken());
+      if (csrfTok && !headers["X-CSRF-Token"]) {
+        headers["X-CSRF-Token"] = csrfTok;
       }
-    } else if (adminToken && !headers["Authorization"]) {
-      headers["Authorization"] = `Bearer ${adminToken}`;
-    } else if (custToken && !headers["Authorization"]) {
-      headers["Authorization"] = `Bearer ${custToken}`;
     }
 
     const fetchOptions = {
       ...options,
+      method,
       headers,
       credentials: "include"
     };
@@ -96,9 +252,15 @@
       const response = await fetch(url, fetchOptions);
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({ detail: response.statusText }));
-        throw new Error(errorData.detail || `Request failed with status ${response.status}`);
+        const apiErr = new Error(errorData.detail || `Request failed with status ${response.status}`);
+        apiErr.status = response.status;
+        throw apiErr;
       }
-      return await response.json();
+      const data = await response.json();
+      if (data && typeof data === "object" && data.csrf_token) {
+        setCsrfToken(data.csrf_token);
+      }
+      return data;
     } catch (err) {
       console.error(`API Error on ${url}:`, err);
       throw err;
@@ -110,27 +272,38 @@
   // =========================================================================
   const api = {
     config: API_CONFIG,
+    security: {
+      escapeHtml,
+      sanitizeUrl,
+      sanitizeRedirect,
+      getCsrfToken,
+      ensureCsrfToken,
+      setCsrfToken,
+      migrateLegacySessions: migrateLegacySessionsIfNeeded
+    },
 
-    // Authentication
+    // Authentication (HttpOnly cookies only; zero JWT stored in JS browser storage)
     auth: {
       async login(username, password, rememberMe = false) {
         const res = await request("/api/auth/login", {
           method: "POST",
           body: { username, password, rememberMe }
         });
-        if (res && res.token) {
+        if (res && res.success && !res.requires_2fa && res.user) {
           const sessionData = {
             user: res.user.user,
             email: res.user.email,
             role: res.user.role,
-            token: res.token,
             loginTime: res.loginTime
           };
+          localStorage.removeItem(API_CONFIG.STORAGE_AUTH_KEY);
+          sessionStorage.removeItem(API_CONFIG.STORAGE_AUTH_KEY);
           if (rememberMe) {
             localStorage.setItem(API_CONFIG.STORAGE_AUTH_KEY, JSON.stringify(sessionData));
           } else {
             sessionStorage.setItem(API_CONFIG.STORAGE_AUTH_KEY, JSON.stringify(sessionData));
           }
+          if (res.csrf_token) setCsrfToken(res.csrf_token);
         }
         return res;
       },
@@ -138,9 +311,13 @@
         return await request("/api/auth/me");
       },
       async logout() {
-        localStorage.removeItem(API_CONFIG.STORAGE_AUTH_KEY);
-        sessionStorage.removeItem(API_CONFIG.STORAGE_AUTH_KEY);
-        return await request("/api/auth/logout", { method: "POST" });
+        try {
+          return await request("/api/auth/logout", { method: "POST" });
+        } finally {
+          localStorage.removeItem(API_CONFIG.STORAGE_AUTH_KEY);
+          sessionStorage.removeItem(API_CONFIG.STORAGE_AUTH_KEY);
+          setCsrfToken(null);
+        }
       }
     },
 
@@ -177,10 +354,9 @@
             confirm_password: confirmPassword
           }
         });
-        if (res && res.token) {
+        if (res && res.success && res.user) {
           const sessionData = {
             user: res.user,
-            token: res.token,
             loginTime: new Date().toISOString()
           };
           sessionStorage.setItem(API_CONFIG.STORAGE_CUSTOMER_KEY, JSON.stringify(sessionData));
@@ -189,6 +365,7 @@
           } else {
             localStorage.removeItem(API_CONFIG.STORAGE_CUSTOMER_KEY);
           }
+          if (res.csrf_token) setCsrfToken(res.csrf_token);
         }
         return res;
       },
@@ -198,10 +375,9 @@
           method: "POST",
           body: { email, password, remember_me: rememberMe }
         });
-        if (res && res.token) {
+        if (res && res.success && res.user) {
           const sessionData = {
             user: res.user,
-            token: res.token,
             loginTime: new Date().toISOString()
           };
           sessionStorage.setItem(API_CONFIG.STORAGE_CUSTOMER_KEY, JSON.stringify(sessionData));
@@ -210,6 +386,7 @@
           } else {
             localStorage.removeItem(API_CONFIG.STORAGE_CUSTOMER_KEY);
           }
+          if (res.csrf_token) setCsrfToken(res.csrf_token);
         }
         return res;
       },
@@ -277,16 +454,12 @@
       },
 
       getSession() {
-        try {
-          const s = sessionStorage.getItem(API_CONFIG.STORAGE_CUSTOMER_KEY) || localStorage.getItem(API_CONFIG.STORAGE_CUSTOMER_KEY);
-          return s ? JSON.parse(s) : null;
-        } catch (e) {
-          return null;
-        }
+        return getCustomerSessionMeta();
       },
 
       isLoggedIn() {
-        return Boolean(getCustomerToken());
+        const s = getCustomerSessionMeta();
+        return Boolean(s && s.user);
       }
     },
 
@@ -521,19 +694,24 @@
         if (title) formData.append("title", title);
         formData.append("asset_type", assetType);
 
-        const token = getAuthToken();
-        const headers = token ? { "Authorization": `Bearer ${token}` } : {};
+        const csrfTok = getCsrfToken() || (await ensureCsrfToken());
+        const headers = { "X-Auth-Mode": "cookie" };
+        if (csrfTok) headers["X-CSRF-Token"] = csrfTok;
 
         const res = await fetch(`${API_CONFIG.BASE_URL}/api/media/upload`, {
           method: "POST",
           headers,
+          credentials: "include",
           body: formData
         });
-        if (!res.ok) throw new Error("Upload failed");
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({ detail: "Upload failed" }));
+          throw new Error(errData.detail || "Upload failed");
+        }
         return await res.json();
       },
       async delete(filename) {
-        return await request(`/api/media/${filename}`, { method: "DELETE" });
+        return await request(`/api/media/${encodeURIComponent(filename)}`, { method: "DELETE" });
       }
     },
 
@@ -549,12 +727,16 @@
       async export() {
         return await request("/api/backup/export");
       },
-      async import(jsonData) {
+      async import(jsonData, adminPassword = null) {
         const body = typeof jsonData === "string" ? JSON.parse(jsonData) : jsonData;
-        return await request("/api/backup/import", { method: "POST", body });
+        const headers = { "X-Admin-Confirm": "true" };
+        if (adminPassword) headers["X-Admin-Password"] = adminPassword;
+        return await request("/api/backup/import", { method: "POST", headers, body });
       },
-      async reset() {
-        return await request("/api/backup/reset", { method: "POST" });
+      async reset(adminPassword = null) {
+        const headers = { "X-Admin-Confirm": "true" };
+        if (adminPassword) headers["X-Admin-Password"] = adminPassword;
+        return await request("/api/backup/reset", { method: "POST", headers });
       }
     },
 

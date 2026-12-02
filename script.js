@@ -6,7 +6,7 @@
 window.API_BASE_URL = window.API_BASE_URL || "https://dazzle-backend-69un.onrender.com";
 var API_BASE_URL = window.API_BASE_URL;
 
-// ---- HTML Sanitizer Helper (XSS Prevention) ----
+// ---- HTML & URL Sanitizer Helpers (XSS & Open-Redirect Prevention) ----
 function escapeHtml(str) {
   if (str === null || str === undefined) return "";
   return String(str)
@@ -14,8 +14,78 @@ function escapeHtml(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+    .replace(/'/g, "&#39;")
+    .replace(/`/g, "&#96;");
 }
+
+function sanitizeUrl(url, fallback = "") {
+  if (url === null || url === undefined) return fallback;
+  const raw = String(url).trim();
+  if (!raw) return fallback;
+  const compact = raw.replace(/[\u0000-\u0020]+/g, "");
+  if (/^(?:javascript|vbscript|data|file):/i.test(compact) || raw.startsWith("//")) {
+    return fallback;
+  }
+  if (/^https?:\/\//i.test(raw) || raw.startsWith("/") || raw.startsWith("./") || raw.startsWith("../") || raw.startsWith("#") || !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(compact)) {
+    return raw;
+  }
+  return fallback;
+}
+
+function sanitizeRedirectUrl(target, fallback = "index.html") {
+  if (!target || typeof target !== "string") return fallback;
+  const trimmed = target.trim();
+  if (!trimmed) return fallback;
+  const compact = trimmed.replace(/[\u0000-\u0020]+/g, "");
+  if (/^(?:javascript|vbscript|data|file):/i.test(compact) || trimmed.startsWith("//")) {
+    return fallback;
+  }
+  try {
+    const resolved = new URL(trimmed, window.location.href);
+    if (resolved.origin !== window.location.origin) return fallback;
+    return resolved.pathname + resolved.search + resolved.hash;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function sanitizeRichTextHtml(html) {
+  if (html === null || html === undefined) return "";
+  const raw = String(html);
+  // Decode/parse safely inside a detached template element and keep only benign formatting tags
+  if (typeof document !== "undefined" && typeof document.createElement === "function") {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = raw;
+    const allowedTags = new Set(["SPAN", "EM", "STRONG", "B", "I", "BR", "U", "SMALL"]);
+    const cleanNode = (node) => {
+      if (node.nodeType === 3) return document.createTextNode(node.textContent);
+      if (node.nodeType !== 1) return null;
+      if (!allowedTags.has(node.tagName)) {
+        const frag = document.createDocumentFragment();
+        Array.from(node.childNodes).forEach(ch => {
+          const c = cleanNode(ch);
+          if (c) frag.appendChild(c);
+        });
+        return frag;
+      }
+      const el = document.createElement(node.tagName.toLowerCase());
+      Array.from(node.childNodes).forEach(ch => {
+        const c = cleanNode(ch);
+        if (c) el.appendChild(c);
+      });
+      return el;
+    };
+    const out = document.createElement("div");
+    Array.from(tpl.content.childNodes).forEach(ch => {
+      const c = cleanNode(ch);
+      if (c) out.appendChild(c);
+    });
+    return out.innerHTML;
+  }
+  return escapeHtml(raw);
+}
+
+window.DazzleUtils = { escapeHtml, sanitizeUrl, sanitizeRedirectUrl, sanitizeRichTextHtml };
 
 // ---- Default Initial Data ----
 const DEFAULT_PRODUCTS = [
@@ -398,51 +468,84 @@ window.DazzleStore = window.DazzleStore || {
 
   API_BASE_URL: API_BASE_URL,
 
-  _getAuthHeader() {
+  _getCsrfToken() {
     try {
-      const isAdminPath = typeof window !== "undefined" && window.location && window.location.pathname.includes("/admin");
-      const custSess = sessionStorage.getItem("dazzle_customer_session") || localStorage.getItem("dazzle_customer_session");
-      const adminSess = localStorage.getItem("dazzle_admin_session") || sessionStorage.getItem("dazzle_admin_session");
+      if (window.AdminAuth && typeof window.AdminAuth.getCsrfToken === "function") {
+        const t = window.AdminAuth.getCsrfToken();
+        if (t) return t;
+      }
+      if (window.DazzleApi && window.DazzleApi.security) {
+        const t = window.DazzleApi.security.getCsrfToken();
+        if (t) return t;
+      }
+      return sessionStorage.getItem("dazzle_csrf_token") || null;
+    } catch (e) {
+      return null;
+    }
+  },
 
-      // On storefront pages, prioritize customer token so customer orders are linked to their account
-      if (custSess && !isAdminPath) {
-        const sess = JSON.parse(custSess);
-        if (sess && sess.token) {
-          return { "Authorization": `Bearer ${sess.token}` };
+  async _ensureCsrfToken() {
+    const existing = this._getCsrfToken();
+    if (existing) return existing;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/csrf`, { method: "GET", credentials: "include" });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (data && data.csrf_token) {
+          try { sessionStorage.setItem("dazzle_csrf_token", data.csrf_token); } catch (e) {}
+          return data.csrf_token;
         }
       }
-      if (adminSess) {
-        const sess = JSON.parse(adminSess);
-        if (sess && sess.token) {
-          return { "Authorization": `Bearer ${sess.token}` };
-        }
-      }
-      if (custSess) {
-        const sess = JSON.parse(custSess);
-        if (sess && sess.token) {
-          return { "Authorization": `Bearer ${sess.token}` };
+    } catch (e) {}
+    return null;
+  },
+
+  _getAuthHeader() {
+    // Strip any stale JWT tokens from JS storage so long-lived tokens are never left exposed;
+    // actual authentication uses HttpOnly cookies sent automatically via credentials: "include".
+    try {
+      for (const key of ["dazzle_customer_session", "dazzle_admin_session"]) {
+        for (const store of [sessionStorage, localStorage]) {
+          const raw = store.getItem(key);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Object.prototype.hasOwnProperty.call(parsed, "token")) {
+              delete parsed.token;
+              store.setItem(key, JSON.stringify(parsed));
+            }
+          }
         }
       }
     } catch (e) {}
     return {};
   },
 
-  async _api(endpoint, method = "GET", body = null) {
-    const authHeaders = this._getAuthHeader();
+  async _api(endpoint, method = "GET", body = null, extraHeaders = {}) {
+    if (window.DazzleApi && window.DazzleApi.security && typeof window.DazzleApi.security.migrateLegacySessions === "function") {
+      await window.DazzleApi.security.migrateLegacySessions();
+    }
+    const upperMethod = String(method || "GET").toUpperCase();
+    const isMutation = upperMethod === "POST" || upperMethod === "PUT" || upperMethod === "PATCH" || upperMethod === "DELETE";
+    const headers = {
+      "Content-Type": "application/json",
+      "X-Auth-Mode": "cookie",
+      ...(extraHeaders || {})
+    };
+    if (isMutation) {
+      const csrfTok = await this._ensureCsrfToken();
+      if (csrfTok) headers["X-CSRF-Token"] = csrfTok;
+    }
     const options = {
-      method,
+      method: upperMethod,
       credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-        ...authHeaders
-      }
+      headers
     };
     if (body) {
       options.body = JSON.stringify(body);
     }
     const res = await fetch(`${API_BASE_URL}${endpoint}`, options);
     if (!res.ok) {
-      let errorMsg = `API request ${method} ${endpoint} failed with status ${res.status}`;
+      let errorMsg = `API request ${upperMethod} ${endpoint} failed with status ${res.status}`;
       try {
         const errJson = await res.json();
         if (errJson && (errJson.detail || errJson.message)) {
@@ -455,13 +558,18 @@ window.DazzleStore = window.DazzleStore || {
         if (window.location.pathname.includes("/admin") && !window.location.pathname.includes("login")) {
           localStorage.removeItem("dazzle_admin_session");
           sessionStorage.removeItem("dazzle_admin_session");
+          try { sessionStorage.removeItem("dazzle_csrf_token"); } catch (e) {}
           alert("Admin session expired. Please sign in again.");
           window.location.replace("login.html?expired=1");
         }
       }
       throw new Error(errorMsg);
     }
-    return await res.json();
+    const jsonRes = await res.json();
+    if (jsonRes && jsonRes.csrf_token) {
+      try { sessionStorage.setItem("dazzle_csrf_token", jsonRes.csrf_token); } catch (e) {}
+    }
+    return jsonRes;
   },
 
   async syncFromBackend() {
@@ -881,7 +989,7 @@ window.DazzleStore = window.DazzleStore || {
   async addOrder(order) {
     const res = await this._api('/api/orders', 'POST', order);
     try {
-      const live = await fetch(`${API_BASE_URL}/api/orders`).then(r => r.ok ? r.json() : null);
+      const live = await fetch(`${API_BASE_URL}/api/orders`, { credentials: "include" }).then(r => r.ok ? r.json() : null);
       if (Array.isArray(live)) {
         this.saveOrders(live);
         return res;
@@ -901,7 +1009,7 @@ window.DazzleStore = window.DazzleStore || {
   async verifyRazorpayPayment(paymentData) {
     const res = await this._api('/api/orders/razorpay/verify-payment', 'POST', paymentData);
     try {
-      const live = await fetch(`${API_BASE_URL}/api/orders`).then(r => r.ok ? r.json() : null);
+      const live = await fetch(`${API_BASE_URL}/api/orders`, { credentials: "include" }).then(r => r.ok ? r.json() : null);
       if (Array.isArray(live)) {
         this.saveOrders(live);
       }
@@ -938,7 +1046,7 @@ window.DazzleStore = window.DazzleStore || {
   async deleteOrder(id) {
     await this._api(`/api/orders/${id}`, 'DELETE');
     try {
-      const live = await fetch(`${API_BASE_URL}/api/orders`).then(r => r.ok ? r.json() : null);
+      const live = await fetch(`${API_BASE_URL}/api/orders`, { credentials: "include" }).then(r => r.ok ? r.json() : null);
       if (Array.isArray(live)) {
         this.saveOrders(live);
         return true;
@@ -997,17 +1105,18 @@ window.DazzleStore = window.DazzleStore || {
   },
   // Media & Cloudinary Storage
   async uploadImage(file, folder = "dazzle_by_dua") {
-    const token = this._getAuthHeader() ? this._getAuthHeader().replace('Bearer ', '') : null;
     const formData = new FormData();
     formData.append("file", file);
     formData.append("folder", folder);
 
-    const headers = {};
-    if (token) headers["Authorization"] = `Bearer ${token}`;
+    const headers = { "X-Auth-Mode": "cookie" };
+    const csrfTok = await this._ensureCsrfToken();
+    if (csrfTok) headers["X-CSRF-Token"] = csrfTok;
 
     const res = await fetch(`${API_BASE_URL}/api/upload/image`, {
       method: "POST",
-      headers: headers,
+      headers,
+      credentials: "include",
       body: formData
     });
 
@@ -1019,13 +1128,14 @@ window.DazzleStore = window.DazzleStore || {
   },
 
   async deleteImage(publicId) {
-    const token = this._getAuthHeader() ? this._getAuthHeader().replace('Bearer ', '') : null;
+    const headers = { "Content-Type": "application/json", "X-Auth-Mode": "cookie" };
+    const csrfTok = await this._ensureCsrfToken();
+    if (csrfTok) headers["X-CSRF-Token"] = csrfTok;
+
     const res = await fetch(`${API_BASE_URL}/api/upload/image`, {
       method: "DELETE",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { "Authorization": `Bearer ${token}` } : {})
-      },
+      headers,
+      credentials: "include",
       body: JSON.stringify({ public_id: publicId })
     });
     if (!res.ok) {
@@ -1037,7 +1147,7 @@ window.DazzleStore = window.DazzleStore || {
 
   async getMedia() {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/media`);
+      const res = await fetch(`${API_BASE_URL}/api/media`, { credentials: "include" });
       if (res.ok) return await res.json();
     } catch (e) {}
     return [];
@@ -1060,8 +1170,10 @@ window.DazzleStore = window.DazzleStore || {
       return false;
     }
   },
-  async resetAll() {
-    await this._api('/api/backup/reset', 'POST');
+  async resetAll(adminPassword = null) {
+    const extraHeaders = { "X-Admin-Confirm": "true" };
+    if (adminPassword) extraHeaders["X-Admin-Password"] = adminPassword;
+    await this._api('/api/backup/reset', 'POST', null, extraHeaders);
     this.saveProducts(DEFAULT_PRODUCTS);
     this.saveCategories(DEFAULT_CATEGORIES);
     this.saveReviews(DEFAULT_REVIEWS);
@@ -1228,7 +1340,13 @@ function showToast(msg, duration = 3000) {
   }
   const toast = document.createElement("div");
   toast.className = "toast";
-  toast.innerHTML = '<span class="toast-icon">✦</span><span>' + msg + '</span>';
+  const iconSpan = document.createElement("span");
+  iconSpan.className = "toast-icon";
+  iconSpan.textContent = "✦";
+  const msgSpan = document.createElement("span");
+  msgSpan.textContent = msg == null ? "" : String(msg);
+  toast.appendChild(iconSpan);
+  toast.appendChild(msgSpan);
   container.appendChild(toast);
   setTimeout(() => {
     toast.classList.add("removing");
@@ -1251,10 +1369,15 @@ function renderStars(rating) {
 
 // ---- Product Card HTML ----
 function productCardHTML(p) {
+  const safeNumId = parseInt(p.id, 10) || 0;
+  const encodedId = encodeURIComponent(p.id ?? "");
   const inWish = isInWishlist(p.id);
-  const badgesHTML = (p.badges || []).map(b => `<span class="badge badge-${b}">${b}</span>`).join("");
+  const badgesHTML = (Array.isArray(p.badges) ? p.badges : []).map(b => {
+    const safeBadgeSlug = String(b || "").replace(/[^a-zA-Z0-9_-]/g, "").toLowerCase();
+    return `<span class="badge badge-${escapeHtml(safeBadgeSlug)}">${escapeHtml(b)}</span>`;
+  }).join("");
   const outOfStock = !p.inStock ? '<span class="badge badge-oos">Out of Stock</span>' : "";
-  const detailUrl = `product-details.html?id=${p.id}`;
+  const detailUrl = `product-details.html?id=${encodedId}`;
 
   const actualPrice = parseFloat(p.oldPrice) || 0;
   const sellingPrice = parseFloat(p.price) || 0;
@@ -1266,7 +1389,7 @@ function productCardHTML(p) {
     }
   }
 
-  // Resolve display image: prioritize uploaded gallery images over default placeholders
+  // Resolve display image safely
   let displayImg = p.img || "";
   const isDefaultLocal = !displayImg || displayImg === "product_flower_necklace.jpg" || displayImg === "product_pearl_earrings.jpg";
   if ((isDefaultLocal || !displayImg.startsWith("http")) && Array.isArray(p.images) && p.images.length) {
@@ -1277,29 +1400,30 @@ function productCardHTML(p) {
       displayImg = p.images[0];
     }
   }
-  if (!displayImg) displayImg = "product_flower_necklace.jpg";
+  const safeImg = sanitizeUrl(displayImg, "product_flower_necklace.jpg");
+  const safeName = escapeHtml(p.name || "");
 
   return `
-  <div class="product-card" data-id="${p.id}" onclick="handleCardClick(event, ${p.id})" style="cursor:pointer">
+  <div class="product-card" data-id="${escapeHtml(p.id)}" onclick="handleCardClick(event, ${safeNumId})" style="cursor:pointer">
     <div class="product-img-wrap">
-      <img src="${displayImg}" alt="${p.name}" loading="lazy">
+      <img src="${escapeHtml(safeImg)}" alt="${safeName}" loading="lazy">
       <div class="product-badges">${badgesHTML}${outOfStock}</div>
       <div class="product-img-actions">
-        <button type="button" class="btn-icon wish-toggle${inWish ? " active" : ""}" onclick="event.stopPropagation();handleWishToggle(this, ${p.id})" title="Wishlist">♥</button>
+        <button type="button" class="btn-icon wish-toggle${inWish ? " active" : ""}" onclick="event.stopPropagation();handleWishToggle(this, ${safeNumId})" title="Wishlist">♥</button>
       </div>
       ${discountTagHTML}
     </div>
     <div class="product-body">
-      <h4 class="product-name"><a href="${detailUrl}" onclick="event.stopPropagation()">${p.name}</a></h4>
+      <h4 class="product-name"><a href="${escapeHtml(detailUrl)}" onclick="event.stopPropagation()">${safeName}</a></h4>
       <div class="product-rating">
         <span class="stars">${renderStars(p.rating || 5)}</span>
-        <span class="rating-count">(${p.reviews || 0})</span>
+        <span class="rating-count">(${Number(p.reviews || 0)})</span>
       </div>
       <div class="product-price-wrap">
         <span class="product-price">₹${Number(p.price || 0).toLocaleString()}</span>
         <span class="product-price-old">₹${Number(p.oldPrice || 0).toLocaleString()}</span>
       </div>
-      <button type="button" class="btn btn-dark btn-sm" onclick="event.stopPropagation();addToCart(${p.id})" ${!p.inStock ? "disabled style='opacity:.5;cursor:not-allowed'" : ""}>${!p.inStock ? "Out of Stock" : "Add to Cart"}</button>
+      <button type="button" class="btn btn-dark btn-sm" onclick="event.stopPropagation();addToCart(${safeNumId})" ${!p.inStock ? "disabled style='opacity:.5;cursor:not-allowed'" : ""}>${!p.inStock ? "Out of Stock" : "Add to Cart"}</button>
     </div>
   </div>`;
 }
@@ -1475,7 +1599,7 @@ function renderOrdersPage() {
   container.innerHTML = filtered.map(order => {
     const itemsHTML = (order.items || []).map(item => `
       <div class="order-item">
-        <div class="order-item-img"><img src="${escapeHtml(item.img || 'product_flower_necklace.jpg')}" alt="${escapeHtml(item.name || 'Jewellery')}"></div>
+        <div class="order-item-img"><img src="${escapeHtml(sanitizeUrl(item.img || 'product_flower_necklace.jpg', 'product_flower_necklace.jpg'))}" alt="${escapeHtml(item.name || 'Jewellery')}"></div>
         <div>
           <div class="order-item-name">${escapeHtml(item.name || 'Jewellery')}</div>
           <div class="order-item-meta">Qty: ${Number(item.qty) || 1} ${item.variant ? '&nbsp;|&nbsp; ' + escapeHtml(item.variant) : ''}</div>
@@ -1489,6 +1613,7 @@ function renderOrdersPage() {
     const safeDate = escapeHtml(order.date || 'Recent');
     const safeMethod = escapeHtml(order.paymentMethod || 'Online');
     const safePayStatus = escapeHtml(order.paymentStatus || 'Pending');
+    const firstProdId = parseInt((order.items && order.items[0] && order.items[0].id), 10) || 1;
 
     return `
       <div class="order-card" style="margin-bottom:1.5rem">
@@ -1516,17 +1641,27 @@ function renderOrdersPage() {
               ${order.razorpay_payment_id ? `<div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;font-family:monospace">Payment ID: ${escapeHtml(order.razorpay_payment_id)}</div>` : ''}
             </div>
             <div class="order-actions">
-              <button class="btn btn-outline btn-sm" onclick="showToast('Invoice downloaded for Order #' + '${safeOrderId}')">Invoice</button>
+              <button type="button" class="btn btn-outline btn-sm btn-order-invoice" data-order-id="${safeOrderId}">Invoice</button>
               ${((order.status || '').toLowerCase() === 'delivered')
-                ? `<a href="product-details.html?id=${(order.items && order.items[0]) ? (order.items[0].id || 1) : 1}&order_id=${encodeURIComponent(order.id || '')}" class="btn btn-gold btn-sm" style="display:inline-flex;align-items:center;gap:4px;"><i class="fa fa-pen"></i> Write Review &rarr;</a>`
-                : `<button class="btn btn-ghost btn-sm" onclick="showToast('Review writing becomes available once your piece is delivered.')">Rate & Review</button>`
+                ? `<a href="product-details.html?id=${firstProdId}&order_id=${encodeURIComponent(order.id || '')}" class="btn btn-gold btn-sm" style="display:inline-flex;align-items:center;gap:4px;"><i class="fa fa-pen"></i> Write Review &rarr;</a>`
+                : `<button type="button" class="btn btn-ghost btn-sm btn-order-rate-wait">Rate &amp; Review</button>`
               }
-              <button class="btn btn-gold btn-sm" onclick="showToast('Items added to cart!')">Reorder</button>
+              <button type="button" class="btn btn-gold btn-sm btn-order-reorder">Reorder</button>
             </div>
           </div>
         </div>
       </div>`;
   }).join("");
+
+  container.querySelectorAll(".btn-order-invoice").forEach(btn => {
+    btn.addEventListener("click", () => showToast("Invoice downloaded for Order #" + (btn.dataset.orderId || "")));
+  });
+  container.querySelectorAll(".btn-order-rate-wait").forEach(btn => {
+    btn.addEventListener("click", () => showToast("Review writing becomes available once your piece is delivered."));
+  });
+  container.querySelectorAll(".btn-order-reorder").forEach(btn => {
+    btn.addEventListener("click", () => showToast("Items added to cart!"));
+  });
 }
 
 function initOrderTabs() {
@@ -1563,10 +1698,17 @@ function hydrateHomePage() {
     } else {
       annEl.style.display = "";
       let annText = (hp.announcement.text || '').replace(/(\d+)\?/g, '₹$1').replace(/\?(\d+)/g, '₹$1');
-      let annLink = (hp.announcement.linkText || 'View Offers &rarr;').trim();
-      if (annLink.endsWith('?')) annLink = annLink.replace(/\s*\?+$/, '') + ' &rarr;';
-      else if (!annLink.includes('→') && !annLink.includes('&rarr;')) annLink += ' &rarr;';
-      annEl.innerHTML = `${annText} <a href="${hp.announcement.linkUrl || 'offers.html'}">${annLink}</a>`;
+      let annLink = (hp.announcement.linkText || 'View Offers →').trim();
+      if (annLink.endsWith('?')) annLink = annLink.replace(/\s*\?+$/, '') + ' →';
+      else if (!annLink.includes('→') && !annLink.includes('&rarr;')) annLink += ' →';
+      annLink = annLink.replace(/&rarr;/g, '→');
+      const safeAnnUrl = sanitizeUrl(hp.announcement.linkUrl, "offers.html");
+      annEl.textContent = "";
+      annEl.appendChild(document.createTextNode(annText + " "));
+      const aEl = document.createElement("a");
+      aEl.href = safeAnnUrl;
+      aEl.textContent = annLink;
+      annEl.appendChild(aEl);
     }
   }
 
@@ -1578,27 +1720,27 @@ function hydrateHomePage() {
     } else {
       heroEl.style.display = "";
       const bgImg = heroEl.querySelector(".hero-bg img");
-      if (bgImg && hp.hero.bgImg) bgImg.src = hp.hero.bgImg;
+      if (bgImg && hp.hero.bgImg) bgImg.src = sanitizeUrl(hp.hero.bgImg, bgImg.getAttribute("src") || "");
 
       const tagEl = heroEl.querySelector(".hero-tag");
-      if (tagEl && hp.hero.tag) tagEl.innerHTML = hp.hero.tag;
+      if (tagEl && hp.hero.tag) tagEl.innerHTML = sanitizeRichTextHtml(hp.hero.tag);
 
       const titleEl = heroEl.querySelector(".hero-title");
-      if (titleEl && hp.hero.title) titleEl.innerHTML = hp.hero.title;
+      if (titleEl && hp.hero.title) titleEl.innerHTML = sanitizeRichTextHtml(hp.hero.title);
 
       const subEl = heroEl.querySelector(".hero-sub");
-      if (subEl && hp.hero.desc) subEl.innerHTML = hp.hero.desc;
+      if (subEl && hp.hero.desc) subEl.innerHTML = sanitizeRichTextHtml(hp.hero.desc);
 
       const btns = heroEl.querySelectorAll(".hero-btns a");
       if (btns.length >= 1 && hp.hero.btn1Text) {
-        let b1 = (hp.hero.btn1Text || 'Shop Collection &rarr;').trim();
-        if (b1.endsWith('?')) b1 = b1.replace(/\s*\?+$/, '') + ' &rarr;';
-        btns[0].innerHTML = b1;
-        if (hp.hero.btn1Url) btns[0].href = hp.hero.btn1Url;
+        let b1 = (hp.hero.btn1Text || 'Shop Collection →').trim();
+        if (b1.endsWith('?')) b1 = b1.replace(/\s*\?+$/, '') + ' →';
+        btns[0].textContent = b1.replace(/&rarr;/g, '→');
+        if (hp.hero.btn1Url) btns[0].href = sanitizeUrl(hp.hero.btn1Url, "shop.html");
       }
       if (btns.length >= 2 && hp.hero.btn2Text) {
-        btns[1].innerHTML = hp.hero.btn2Text;
-        if (hp.hero.btn2Url) btns[1].href = hp.hero.btn2Url;
+        btns[1].textContent = String(hp.hero.btn2Text).replace(/&rarr;/g, '→');
+        if (hp.hero.btn2Url) btns[1].href = sanitizeUrl(hp.hero.btn2Url, "#");
       }
     }
   }
@@ -1614,11 +1756,11 @@ function hydrateHomePage() {
       if (catGrid) {
         const cats = DazzleStore.getCategories();
         catGrid.innerHTML = cats.map(c => `
-          <a href="shop.html?category=${encodeURIComponent(c.id)}" class="cat-card">
-            <div class="cat-img"><img src="${c.img || 'product_flower_necklace.jpg'}" alt="${c.name}"></div>
+          <a href="shop.html?category=${encodeURIComponent(c.id || '')}" class="cat-card">
+            <div class="cat-img"><img src="${escapeHtml(sanitizeUrl(c.img, 'product_flower_necklace.jpg'))}" alt="${escapeHtml(c.name || '')}"></div>
             <div class="cat-body">
-              <div class="cat-name">${c.name}</div>
-              <div class="cat-count">${c.count || 0} Products</div>
+              <div class="cat-name">${escapeHtml(c.name || '')}</div>
+              <div class="cat-count">${Number(c.count || 0)} Products</div>
             </div>
           </a>
         `).join("");
@@ -1650,17 +1792,17 @@ function hydrateHomePage() {
     } else {
       featSection.style.display = "";
       const imgEl = featSection.querySelector(".featured-img img");
-      if (imgEl && hp.featured.img) imgEl.src = hp.featured.img;
+      if (imgEl && hp.featured.img) imgEl.src = sanitizeUrl(hp.featured.img, imgEl.getAttribute("src") || "");
 
       const tagEl = featSection.querySelector(".section-tag");
-      if (tagEl && hp.featured.tag) tagEl.innerHTML = hp.featured.tag;
+      if (tagEl && hp.featured.tag) tagEl.innerHTML = sanitizeRichTextHtml(hp.featured.tag);
 
       const titleEl = featSection.querySelector(".featured-title");
-      if (titleEl && hp.featured.title) titleEl.innerHTML = hp.featured.title;
+      if (titleEl && hp.featured.title) titleEl.innerHTML = sanitizeRichTextHtml(hp.featured.title);
 
       const descEl = featSection.querySelector(".featured-desc");
       if (descEl && hp.featured.desc) {
-        descEl.innerHTML = hp.featured.desc.replace(/\s*\?\s*/g, ' &mdash; ');
+        descEl.innerHTML = sanitizeRichTextHtml(hp.featured.desc.replace(/\s*\?\s*/g, ' &mdash; '));
       }
 
       const stats = featSection.querySelectorAll(".featured-stats > div");
@@ -1670,7 +1812,7 @@ function hydrateHomePage() {
         if (hp.featured.stat2Num) stats[1].querySelector(".stat-num").textContent = hp.featured.stat2Num;
         if (hp.featured.stat2Label) stats[1].querySelector(".stat-label").textContent = hp.featured.stat2Label;
         if (hp.featured.stat3Num) {
-          stats[2].querySelector(".stat-num").innerHTML = hp.featured.stat3Num.replace(/\?+$/, '★');
+          stats[2].querySelector(".stat-num").textContent = String(hp.featured.stat3Num).replace(/\?+$/, '★');
         }
         if (hp.featured.stat3Label) stats[2].querySelector(".stat-label").textContent = hp.featured.stat3Label;
       }
@@ -1679,10 +1821,10 @@ function hydrateHomePage() {
       if (btnEl) {
         if (hp.featured.btnText) {
           let fb = hp.featured.btnText.trim();
-          if (fb.endsWith('?')) fb = fb.replace(/\s*\?+$/, '') + ' &rarr;';
-          btnEl.innerHTML = fb;
+          if (fb.endsWith('?')) fb = fb.replace(/\s*\?+$/, '') + ' →';
+          btnEl.textContent = fb.replace(/&rarr;/g, '→');
         }
-        if (hp.featured.btnUrl) btnEl.href = hp.featured.btnUrl;
+        if (hp.featured.btnUrl) btnEl.href = sanitizeUrl(hp.featured.btnUrl, "shop.html");
       }
     }
   }
@@ -1696,13 +1838,15 @@ function hydrateHomePage() {
       whySection.style.display = "";
       const grid = whySection.querySelector(".features-grid");
       if (grid && hp.whyChooseUs.items) {
-        grid.innerHTML = hp.whyChooseUs.items.map(item => `
+        grid.innerHTML = hp.whyChooseUs.items.map(item => {
+          const safeIcon = String(item.icon || "fa-gem").replace(/[^a-zA-Z0-9_-]/g, "");
+          return `
           <div class="feature-card">
-            <div class="feature-icon"><i class="fa ${item.icon}"></i></div>
-            <h4 class="feature-title">${item.title}</h4>
-            <p class="feature-text">${item.desc}</p>
-          </div>
-        `).join("");
+            <div class="feature-icon"><i class="fa ${escapeHtml(safeIcon)}"></i></div>
+            <h4 class="feature-title">${escapeHtml(item.title || "")}</h4>
+            <p class="feature-text">${escapeHtml(item.desc || "")}</p>
+          </div>`;
+        }).join("");
       }
     }
   }
@@ -1778,24 +1922,26 @@ function hydrateOffersPage() {
   if (currentOffersGrid && offersData.coupons) {
     currentOffersGrid.innerHTML = offersData.coupons.map((c, idx) => {
       const isFreeShip = c.type === "free_shipping";
-      const valDisplay = isFreeShip ? `FREE <span>SHIPPING</span>` : `${c.discount}% <span>OFF</span>`;
+      const safeDiscount = escapeHtml(c.discount ?? 0);
+      const valDisplay = isFreeShip ? `FREE <span>SHIPPING</span>` : `${safeDiscount}% <span>OFF</span>`;
       const isFeatured = idx === 1 ? " featured-offer" : "";
       const badgeStyle = idx === 1 ? ' style="background:var(--gold);color:#fff"' : "";
+      const safeCode = escapeHtml(c.code || "");
 
       const actionHTML = isFreeShip
         ? `<span class="offer-auto-badge">&#10003; Auto-Applied</span><a href="shop.html" class="btn btn-outline btn-sm">Shop Now</a>`
-        : `<span class="offer-code-box" onclick="copyCoupon('${c.code}')" title="Click to copy code">${c.code}</span>
-           <button type="button" class="btn btn-gold btn-sm" onclick="copyCoupon('${c.code}')">Copy Code</button>`;
+        : `<span class="offer-code-box js-copy-coupon" data-code="${safeCode}" title="Click to copy code">${safeCode}</span>
+           <button type="button" class="btn btn-gold btn-sm js-copy-coupon" data-code="${safeCode}">Copy Code</button>`;
 
       return `
       <div class="current-offer-card${isFeatured}">
         <div class="current-offer-top">
-          <div class="current-offer-badge"${badgeStyle}>${c.badge || 'Offer'}</div>
+          <div class="current-offer-badge"${badgeStyle}>${escapeHtml(c.badge || 'Offer')}</div>
           <div class="current-offer-val" ${isFreeShip ? 'style="font-size:2rem"' : ''}>${valDisplay}</div>
         </div>
         <div class="current-offer-body">
-          <h3 class="current-offer-title">${c.title || c.code}</h3>
-          <p class="current-offer-desc">${c.desc || ''}</p>
+          <h3 class="current-offer-title">${escapeHtml(c.title || c.code || '')}</h3>
+          <p class="current-offer-desc">${escapeHtml(c.desc || '')}</p>
           <div class="current-offer-meta">&#10022; Min. order value ₹${Number(c.minOrder || 0).toLocaleString()}</div>
           <div class="current-offer-code-row">
             ${actionHTML}
@@ -1803,22 +1949,27 @@ function hydrateOffersPage() {
         </div>
       </div>`;
     }).join("");
+
+    currentOffersGrid.querySelectorAll(".js-copy-coupon").forEach(el => {
+      el.addEventListener("click", () => copyCoupon(el.dataset.code || ""));
+    });
   }
 
   if (combosGrid && offersData.combos) {
     combosGrid.innerHTML = offersData.combos.map(cb => {
       const imgsHTML = (cb.images || []).map((img, i) => `
         ${i > 0 ? '<span class="combo-plus">+</span>' : ''}
-        <div class="combo-product-img"><img src="${img}" alt="Item"></div>
+        <div class="combo-product-img"><img src="${escapeHtml(sanitizeUrl(img, 'product_flower_necklace.jpg'))}" alt="Item"></div>
       `).join("");
 
-      const itemsListHTML = (cb.items || []).map(item => `<li>${item}</li>`).join("");
+      const itemsListHTML = (cb.items || []).map(item => `<li>${escapeHtml(item)}</li>`).join("");
+      const safeComboName = escapeHtml(cb.name || "Combo");
 
       return `
       <div class="combo-card">
         <div class="combo-header">
-          <div class="combo-name">${cb.name}</div>
-          <span class="combo-discount">${cb.discount || 'Special'}</span>
+          <div class="combo-name">${safeComboName}</div>
+          <span class="combo-discount">${escapeHtml(cb.discount || 'Special')}</span>
         </div>
         <div class="combo-products">
           ${imgsHTML}
@@ -1829,14 +1980,18 @@ function hydrateOffersPage() {
           </ul>
           <div class="combo-price-wrap">
             <div>
-              <div class="combo-price-new">₹${Number(cb.price).toLocaleString()}</div>
-              <div class="combo-price-old">₹${Number(cb.oldPrice).toLocaleString()}</div>
+              <div class="combo-price-new">₹${Number(cb.price || 0).toLocaleString()}</div>
+              <div class="combo-price-old">₹${Number(cb.oldPrice || 0).toLocaleString()}</div>
             </div>
-            <button class="btn btn-gold btn-sm" onclick="showToast('✦ ${cb.name} added to cart!')">Add to Cart</button>
+            <button type="button" class="btn btn-gold btn-sm js-combo-add" data-combo-name="${safeComboName}">Add to Cart</button>
           </div>
         </div>
       </div>`;
     }).join("");
+
+    combosGrid.querySelectorAll(".js-combo-add").forEach(btn => {
+      btn.addEventListener("click", () => showToast(`✦ ${btn.dataset.comboName || "Combo"} added to cart!`));
+    });
   }
 }
 
@@ -1918,25 +2073,55 @@ function renderAuthNavElements(isAuth, customerUser) {
     const firstName = fullName.split(" ")[0];
     const userEmail = customerUser.email || "";
 
-    // 1. Desktop Nav Icon / Dropdown
+    // 1. Desktop Nav Icon / Dropdown (safe DOM creation + textContent)
     if (navActions) {
       const userContainer = document.createElement("div");
       userContainer.className = "nav-user-container";
-      userContainer.innerHTML = `
-        <button type="button" class="nav-user-btn" aria-label="Customer Account" onclick="toggleNavUserDropdown(event)">
-          <i class="fa fa-user-circle"></i>
-          <span>${firstName}</span>
-          <i class="fa fa-chevron-down" style="font-size:0.6rem;margin-left:2px;"></i>
-        </button>
-        <div class="nav-user-dropdown" id="nav-user-dropdown-menu">
-          <div class="nav-user-dropdown-header">
-            <div class="nav-user-dropdown-name">${fullName}</div>
-            <div class="nav-user-dropdown-email">${userEmail}</div>
-          </div>
-          <button type="button" onclick="handleCustomerLogout()" style="color:#C62828;width:100%;text-align:left;display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;background:none;border:none;cursor:pointer;font-family:inherit;font-size:0.85rem;font-weight:600;transition:all var(--transition);"><i class="fa fa-sign-out-alt"></i> Sign Out / Logout</button>
-        </div>
-      `;
-      // Insert before hamburger
+
+      const navBtn = document.createElement("button");
+      navBtn.type = "button";
+      navBtn.className = "nav-user-btn";
+      navBtn.setAttribute("aria-label", "Customer Account");
+      navBtn.addEventListener("click", (e) => toggleNavUserDropdown(e));
+
+      const userIcon = document.createElement("i");
+      userIcon.className = "fa fa-user-circle";
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = firstName;
+      const chevIcon = document.createElement("i");
+      chevIcon.className = "fa fa-chevron-down";
+      chevIcon.style.fontSize = "0.6rem";
+      chevIcon.style.marginLeft = "2px";
+      navBtn.appendChild(userIcon);
+      navBtn.appendChild(nameSpan);
+      navBtn.appendChild(chevIcon);
+
+      const dropdown = document.createElement("div");
+      dropdown.className = "nav-user-dropdown";
+      dropdown.id = "nav-user-dropdown-menu";
+
+      const dropHeader = document.createElement("div");
+      dropHeader.className = "nav-user-dropdown-header";
+      const dropName = document.createElement("div");
+      dropName.className = "nav-user-dropdown-name";
+      dropName.textContent = fullName;
+      const dropEmail = document.createElement("div");
+      dropEmail.className = "nav-user-dropdown-email";
+      dropEmail.textContent = userEmail;
+      dropHeader.appendChild(dropName);
+      dropHeader.appendChild(dropEmail);
+
+      const logoutBtn = document.createElement("button");
+      logoutBtn.type = "button";
+      logoutBtn.style.cssText = "color:#C62828;width:100%;text-align:left;display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;background:none;border:none;cursor:pointer;font-family:inherit;font-size:0.85rem;font-weight:600;transition:all var(--transition);";
+      logoutBtn.innerHTML = '<i class="fa fa-sign-out-alt"></i> Sign Out / Logout';
+      logoutBtn.addEventListener("click", () => handleCustomerLogout());
+
+      dropdown.appendChild(dropHeader);
+      dropdown.appendChild(logoutBtn);
+      userContainer.appendChild(navBtn);
+      userContainer.appendChild(dropdown);
+
       const hamburger = navActions.querySelector(".hamburger");
       if (hamburger) {
         navActions.insertBefore(userContainer, hamburger);
@@ -1955,26 +2140,45 @@ function renderAuthNavElements(isAuth, customerUser) {
       if (emailEl) emailEl.textContent = userEmail;
     }
 
-    // 2. Mobile Nav Links (Shown only when mobile menu drawer is clicked)
+    // 2. Mobile Nav Links (safe DOM creation + textContent)
     if (mobileNavLinks) {
       const li = document.createElement("li");
       li.className = "mobile-auth-link";
-      li.innerHTML = `
-        <div style="margin-top:1.25rem;padding-top:1.25rem;border-top:1px solid var(--border);">
-          <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.75rem;">
-            <div style="width:40px;height:40px;border-radius:50%;background:rgba(212,175,124,0.22);display:flex;align-items:center;justify-content:center;color:var(--gold);font-size:1.2rem;flex-shrink:0;">
-              <i class="fa fa-user"></i>
-            </div>
-            <div style="overflow:hidden;">
-              <div style="font-weight:700;font-size:0.92rem;color:var(--text-dark);">${fullName}</div>
-              <div style="font-size:0.72rem;color:var(--text-muted);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;">${userEmail}</div>
-            </div>
-          </div>
-          <button type="button" onclick="handleCustomerLogout()" class="btn btn-outline btn-sm" style="color:#C62828;border-color:rgba(198,40,40,0.35);width:100%;padding:0.6rem;margin-top:0.4rem;display:flex;align-items:center;justify-content:center;gap:0.5rem;font-size:0.8rem;border-radius:var(--radius-sm);">
-            <i class="fa fa-sign-out-alt"></i> Sign Out / Logout
-          </button>
-        </div>
-      `;
+
+      const wrap = document.createElement("div");
+      wrap.style.cssText = "margin-top:1.25rem;padding-top:1.25rem;border-top:1px solid var(--border);";
+
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;gap:0.75rem;margin-bottom:0.75rem;";
+
+      const avatar = document.createElement("div");
+      avatar.style.cssText = "width:40px;height:40px;border-radius:50%;background:rgba(212,175,124,0.22);display:flex;align-items:center;justify-content:center;color:var(--gold);font-size:1.2rem;flex-shrink:0;";
+      avatar.innerHTML = '<i class="fa fa-user"></i>';
+
+      const info = document.createElement("div");
+      info.style.overflow = "hidden";
+      const mobName = document.createElement("div");
+      mobName.style.cssText = "font-weight:700;font-size:0.92rem;color:var(--text-dark);";
+      mobName.textContent = fullName;
+      const mobEmail = document.createElement("div");
+      mobEmail.style.cssText = "font-size:0.72rem;color:var(--text-muted);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;";
+      mobEmail.textContent = userEmail;
+      info.appendChild(mobName);
+      info.appendChild(mobEmail);
+
+      row.appendChild(avatar);
+      row.appendChild(info);
+
+      const mobLogoutBtn = document.createElement("button");
+      mobLogoutBtn.type = "button";
+      mobLogoutBtn.className = "btn btn-outline btn-sm";
+      mobLogoutBtn.style.cssText = "color:#C62828;border-color:rgba(198,40,40,0.35);width:100%;padding:0.6rem;margin-top:0.4rem;display:flex;align-items:center;justify-content:center;gap:0.5rem;font-size:0.8rem;border-radius:var(--radius-sm);";
+      mobLogoutBtn.innerHTML = '<i class="fa fa-sign-out-alt"></i> Sign Out / Logout';
+      mobLogoutBtn.addEventListener("click", () => handleCustomerLogout());
+
+      wrap.appendChild(row);
+      wrap.appendChild(mobLogoutBtn);
+      li.appendChild(wrap);
       mobileNavLinks.appendChild(li);
     }
 

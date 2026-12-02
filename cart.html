@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <!-- Google Analytics 4 - Dazzle by Dua -->
@@ -234,7 +234,6 @@
   </div>
 </footer>
 <script src="script.js"></script>
-<script src="script.js"></script>
 <script>
 function renderCart() {
   const emptyEl = document.getElementById('cart-empty');
@@ -253,32 +252,41 @@ function renderCart() {
   contentEl.style.display = '';
 
   listEl.innerHTML = state.cart.map(item => {
-    const itemTotal = item.price * (item.qty || 1);
+    const safeId = parseInt(item.id, 10) || 0;
+    const itemTotal = (Number(item.price) || 0) * (Number(item.qty) || 1);
+    const safeImg = (window.DazzleUtils && window.DazzleUtils.sanitizeUrl)
+      ? window.DazzleUtils.sanitizeUrl(item.img, 'product_flower_necklace.jpg')
+      : 'product_flower_necklace.jpg';
+    const safeVariantAttr = escapeHtml(item.variant || "");
     return `
-    <div class="cart-item-row" data-id="${item.id}">
+    <div class="cart-item-row" data-id="${safeId}">
       <div class="cart-item-info">
-        <a href="product-details.html?id=${item.id}" class="cart-item-img">
-          <img src="${item.img}" alt="${escapeHtml(item.name)}">
+        <a href="product-details.html?id=${safeId}" class="cart-item-img">
+          <img src="${escapeHtml(safeImg)}" alt="${escapeHtml(item.name)}">
         </a>
         <div>
-          <a href="product-details.html?id=${item.id}" class="cart-item-title">${escapeHtml(item.name)}</a>
+          <a href="product-details.html?id=${safeId}" class="cart-item-title">${escapeHtml(item.name)}</a>
           ${item.variant ? `<div class="cart-item-variant" style="font-size:0.75rem;color:var(--gold);font-weight:600;margin-top:3px;letter-spacing:0.04em;display:flex;align-items:center;gap:4px;"><i class="fa fa-gem" style="font-size:0.68rem;opacity:0.85;"></i> Colour: ${escapeHtml(item.variant)}</div>` : ''}
         </div>
       </div>
-      <div class="cart-item-price">₹${item.price.toLocaleString()}</div>
+      <div class="cart-item-price">₹${Number(item.price || 0).toLocaleString()}</div>
       <div>
         <div class="cart-qty-ctrl">
-          <button class="cart-qty-btn" onclick="changeQty(${item.id}, -1, '${escapeHtml(item.variant || "")}')" aria-label="Decrease">−</button>
-          <span class="cart-qty-val">${item.qty || 1}</span>
-          <button class="cart-qty-btn" onclick="changeQty(${item.id}, 1, '${escapeHtml(item.variant || "")}')" aria-label="Increase">+</button>
+          <button type="button" class="cart-qty-btn js-cart-dec" data-id="${safeId}" data-variant="${safeVariantAttr}" aria-label="Decrease">−</button>
+          <span class="cart-qty-val">${Number(item.qty) || 1}</span>
+          <button type="button" class="cart-qty-btn js-cart-inc" data-id="${safeId}" data-variant="${safeVariantAttr}" aria-label="Increase">+</button>
         </div>
       </div>
       <div class="cart-item-total">₹${itemTotal.toLocaleString()}</div>
-      <button class="cart-item-del" onclick="deleteItem(${item.id}, '${escapeHtml(item.variant || "")}')" title="Remove" aria-label="Remove">
+      <button type="button" class="cart-item-del js-cart-del" data-id="${safeId}" data-variant="${safeVariantAttr}" title="Remove" aria-label="Remove">
         <i class="fa fa-times"></i>
       </button>
     </div>`;
   }).join('');
+
+  listEl.querySelectorAll(".js-cart-dec").forEach(b => b.addEventListener("click", () => changeQty(parseInt(b.dataset.id, 10), -1, b.dataset.variant)));
+  listEl.querySelectorAll(".js-cart-inc").forEach(b => b.addEventListener("click", () => changeQty(parseInt(b.dataset.id, 10), 1, b.dataset.variant)));
+  listEl.querySelectorAll(".js-cart-del").forEach(b => b.addEventListener("click", () => deleteItem(parseInt(b.dataset.id, 10), b.dataset.variant)));
 
   const subtotal = getCartSubtotal();
   subtotalEl.textContent = '₹' + subtotal.toLocaleString();

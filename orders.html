@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <!-- Google Analytics 4 - Dazzle by Dua -->
@@ -387,15 +387,10 @@ async function searchOrderById() {
   }
   const container = document.getElementById('panel-all');
   if (!container) return;
-  container.innerHTML = `<div style="text-align:center;padding:2rem"><p style="color:#777">Fetching live order ${q} from MongoDB...</p></div>`;
+  const safeQ = escapeHtml(q);
+  container.innerHTML = `<div style="text-align:center;padding:2rem"><p style="color:#777">Fetching live order ${safeQ} from MongoDB...</p></div>`;
   try {
-    const headers = {};
-    if (window.DazzleApi && window.DazzleApi.customer) {
-      const sess = window.DazzleApi.customer.getSession();
-      if (sess && sess.token) headers["Authorization"] = `Bearer ${sess.token}`;
-    }
     const res = await fetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(q)}`, {
-      headers,
       credentials: "include"
     });
     if (res.ok) {
@@ -408,16 +403,16 @@ async function searchOrderById() {
         <div class="empty-state" style="padding:3rem 1rem">
           <div class="empty-icon">&#128274;</div>
           <h3 class="empty-title">Authentication Required</h3>
-          <p class="empty-sub">Please sign in to the customer account associated with Order #${q} to view tracking details.</p>
+          <p class="empty-sub">Please sign in to the customer account associated with Order #${safeQ} to view tracking details.</p>
           <a href="auth.html?redirect=orders.html" class="btn btn-gold btn-sm" style="display:inline-flex;margin-top:0.75rem;">Sign In to View Order &rarr;</a>
         </div>`;
     } else {
       container.innerHTML = `
         <div class="empty-state" style="padding:3rem 1rem">
           <div class="empty-icon">&#10007;</div>
-          <h3 class="empty-title">Order #${q} Not Found</h3>
+          <h3 class="empty-title">Order #${safeQ} Not Found</h3>
           <p class="empty-sub">Please verify your order number and try again.</p>
-          <button class="btn btn-gold btn-sm" onclick="location.reload()">View All Orders</button>
+          <button type="button" class="btn btn-gold btn-sm" onclick="location.reload()">View All Orders</button>
         </div>`;
     }
   } catch (e) {

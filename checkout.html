@@ -852,7 +852,7 @@ async function renderAvailableCoupons() {
       if (isFreeShip) {
         valDisplay = 'FREE DELIVERY';
       } else if (c.type === 'percent') {
-        valDisplay = `${c.discount}% OFF`;
+        valDisplay = `${escapeHtml(c.discount ?? 0)}% OFF`;
       } else {
         valDisplay = `₹${Number(c.discount || 0).toLocaleString()} FLAT OFF`;
       }
@@ -860,8 +860,8 @@ async function renderAvailableCoupons() {
       let expDisplay = '';
       if (c.expiry) {
         try {
-          expDisplay = new Date(c.expiry).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-        } catch(e) { expDisplay = c.expiry; }
+          expDisplay = escapeHtml(new Date(c.expiry).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }));
+        } catch(e) { expDisplay = escapeHtml(c.expiry); }
       }
 
       const cardBorder = isApplied
@@ -901,7 +901,7 @@ async function renderAvailableCoupons() {
             </span>
             ${c.maxDiscount ? `<span style="background:rgba(0,0,0,0.04);padding:2px 6px;border-radius:3px;"><i class="fa fa-tag"></i> Max Discount: ₹${Number(c.maxDiscount).toLocaleString()}</span>` : ''}
             ${expDisplay ? `<span style="background:rgba(0,0,0,0.04);padding:2px 6px;border-radius:3px;"><i class="fa fa-calendar-alt"></i> Valid till: ${expDisplay}</span>` : ''}
-            ${(c.applicableCategories && c.applicableCategories.length) ? `<span style="background:rgba(0,0,0,0.04);padding:2px 6px;border-radius:3px;"><i class="fa fa-gem"></i> ${c.applicableCategories.join(', ')}</span>` : ''}
+            ${(c.applicableCategories && c.applicableCategories.length) ? `<span style="background:rgba(0,0,0,0.04);padding:2px 6px;border-radius:3px;"><i class="fa fa-gem"></i> ${escapeHtml(c.applicableCategories.join(', '))}</span>` : ''}
           </div>
 
           <!-- Eligibility Feedback -->
@@ -918,7 +918,7 @@ async function renderAvailableCoupons() {
               ? `<button type="button" class="btn btn-sm" style="background:#e6f4ea;color:#137333;border:1px solid #a8dab5;font-weight:700;font-size:0.78rem;padding:4px 12px;cursor:default;" disabled><i class="fa fa-check"></i> Applied</button>
                  <button type="button" onclick="handleRemoveCouponFromModal()" style="background:none;border:none;color:#9b1c1c;font-size:0.78rem;font-weight:600;cursor:pointer;text-decoration:underline;padding:4px;">Remove</button>`
               : (eligible
-                  ? `<button type="button" class="btn btn-gold btn-sm" onclick="applyCouponFromModal('${escapeHtml(c.code)}')" style="font-size:0.78rem;padding:4px 14px;">Apply Coupon</button>`
+                  ? `<button type="button" class="btn btn-gold btn-sm js-apply-modal-coupon" data-code="${escapeHtml(c.code || '')}" style="font-size:0.78rem;padding:4px 14px;">Apply Coupon</button>`
                   : `<button type="button" class="btn btn-outline btn-sm" disabled style="font-size:0.78rem;padding:4px 14px;opacity:0.45;cursor:not-allowed;">Apply Coupon</button>`
                 )
             }
@@ -926,6 +926,9 @@ async function renderAvailableCoupons() {
         </div>
       `;
     }).join('');
+    listEl.querySelectorAll('.js-apply-modal-coupon').forEach(b => {
+      b.addEventListener('click', () => applyCouponFromModal(b.dataset.code || ''));
+    });
 
   } catch(err) {
     console.error('Failed to load available coupons:', err);
@@ -987,17 +990,22 @@ function showCouponAlert(msg, type = 'danger') {
   const alertEl = document.getElementById('coupon-alert');
   if (!alertEl) return;
   alertEl.style.display = 'block';
+  alertEl.textContent = '';
+  const ic = document.createElement('i');
+  ic.style.marginRight = '4px';
   if (type === 'success') {
     alertEl.style.background = '#e6f4ea';
     alertEl.style.border = '1px solid #a8dab5';
     alertEl.style.color = '#137333';
-    alertEl.innerHTML = `<i class="fa fa-check-circle" style="margin-right:4px"></i> ${msg}`;
+    ic.className = 'fa fa-check-circle';
   } else {
     alertEl.style.background = '#fde8e8';
     alertEl.style.border = '1px solid #f98080';
     alertEl.style.color = '#9b1c1c';
-    alertEl.innerHTML = `<i class="fa fa-exclamation-circle" style="margin-right:4px"></i> ${msg}`;
+    ic.className = 'fa fa-exclamation-circle';
   }
+  alertEl.appendChild(ic);
+  alertEl.appendChild(document.createTextNode(' ' + (msg == null ? '' : String(msg))));
 }
 
 function updateCouponUI(isApplied, msg) {
@@ -1080,6 +1088,7 @@ async function handleApplyCoupon() {
       const response = await fetch(`${baseUrl}/api/offers/coupons/validate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           code: code,
           orderTotal: subtotal,
@@ -1112,26 +1121,6 @@ async function handleApplyCoupon() {
       renderCheckout();
       updateAvailableCouponsBanner();
     } else {
-      if (code === 'FREEDEL') {
-        appliedCoupon = {
-          code: 'FREEDEL',
-          type: 'free_delivery',
-          discountAmount: 0,
-          deliveryDiscount: deliveryFee || 50,
-          freeShipping: true,
-          minOrder: 0,
-          maxDiscount: null,
-          message: "Coupon 'FREEDEL' applied! 100% free delivery."
-        };
-        try {
-          sessionStorage.setItem('dazzle_checkout_coupon', 'FREEDEL');
-        } catch (e) {}
-        updateCouponUI(true, "Coupon 'FREEDEL' applied! 100% free delivery.");
-        renderCheckout();
-        updateAvailableCouponsBanner();
-        return;
-      }
-
       appliedCoupon = null;
       try {
         sessionStorage.removeItem('dazzle_checkout_coupon');
@@ -1142,25 +1131,6 @@ async function handleApplyCoupon() {
       updateAvailableCouponsBanner();
     }
   } catch (err) {
-    if (code === 'FREEDEL') {
-      appliedCoupon = {
-        code: 'FREEDEL',
-        type: 'free_delivery',
-        discountAmount: 0,
-        deliveryDiscount: deliveryFee || 50,
-        freeShipping: true,
-        minOrder: 0,
-        maxDiscount: null,
-        message: "Coupon 'FREEDEL' applied! 100% free delivery."
-      };
-      try {
-        sessionStorage.setItem('dazzle_checkout_coupon', 'FREEDEL');
-      } catch (e) {}
-      updateCouponUI(true, "Coupon 'FREEDEL' applied! 100% free delivery.");
-      renderCheckout();
-      updateAvailableCouponsBanner();
-      return;
-    }
     console.error('Coupon validation error:', err);
     showCouponAlert('Failed to validate coupon. Please check connection and try again.', 'danger');
   } finally {
@@ -1259,23 +1229,28 @@ function showPaymentAlert(message, type = 'warning') {
   const alertEl = document.getElementById('payment-alert');
   if (!alertEl) return;
   alertEl.style.display = 'block';
+  alertEl.textContent = '';
+  const ic = document.createElement('i');
+  ic.style.marginRight = '6px';
 
   if (type === 'danger') {
     alertEl.style.background = '#fde8e8';
     alertEl.style.border = '1px solid #f98080';
     alertEl.style.color = '#9b1c1c';
-    alertEl.innerHTML = `<i class="fa fa-exclamation-circle" style="margin-right:6px"></i> ${message}`;
+    ic.className = 'fa fa-exclamation-circle';
   } else if (type === 'warning') {
     alertEl.style.background = '#fef3c7';
     alertEl.style.border = '1px solid #fcd34d';
     alertEl.style.color = '#92400e';
-    alertEl.innerHTML = `<i class="fa fa-info-circle" style="margin-right:6px"></i> ${message}`;
+    ic.className = 'fa fa-info-circle';
   } else {
     alertEl.style.background = '#e6f4ea';
     alertEl.style.border = '1px solid #a8dab5';
     alertEl.style.color = '#137333';
-    alertEl.innerHTML = `<i class="fa fa-check-circle" style="margin-right:6px"></i> ${message}`;
+    ic.className = 'fa fa-check-circle';
   }
+  alertEl.appendChild(ic);
+  alertEl.appendChild(document.createTextNode(' ' + (message == null ? '' : String(message))));
 }
 
 function clearPaymentAlert() {
@@ -1305,13 +1280,17 @@ function renderCheckout() {
   contentEl.style.display = '';
 
   itemsList.innerHTML = state.cart.map(item => {
-    const itemTotal = item.price * (item.qty || 1);
+    const itemTotal = (Number(item.price) || 0) * (Number(item.qty) || 1);
+    const safeImg = (window.DazzleUtils && window.DazzleUtils.sanitizeUrl)
+      ? window.DazzleUtils.sanitizeUrl(item.img, 'product_flower_necklace.jpg')
+      : 'product_flower_necklace.jpg';
+    const safeName = escapeHtml(item.name || '');
     return `
     <div class="checkout-item-mini">
-      <div class="checkout-mini-img"><img src="${item.img}" alt="${item.name}"></div>
+      <div class="checkout-mini-img"><img src="${escapeHtml(safeImg)}" alt="${safeName}"></div>
       <div class="checkout-mini-info">
-        <div class="checkout-mini-title">${item.name}</div>
-        <div class="checkout-mini-qty">Qty: ${item.qty || 1} ${item.variant ? '&bull; ' + item.variant : ''}</div>
+        <div class="checkout-mini-title">${safeName}</div>
+        <div class="checkout-mini-qty">Qty: ${Number(item.qty) || 1} ${item.variant ? '&bull; ' + escapeHtml(item.variant) : ''}</div>
       </div>
       <div class="checkout-mini-price">₹${itemTotal.toLocaleString()}</div>
     </div>`;
@@ -1392,12 +1371,12 @@ function renderCheckout() {
         badgeEl.style.background = '#e6f4ea';
         badgeEl.style.border = '1px solid #a8dab5';
         badgeEl.style.color = '#137333';
-        badgeEl.innerHTML = `<i class="fa fa-gift" style="margin-right:6px;color:#137333"></i> <span><strong>${rateInfo.label}</strong> (100% Free with coupon <strong>FREEDEL</strong>)</span>`;
+        badgeEl.innerHTML = `<i class="fa fa-gift" style="margin-right:6px;color:#137333"></i> <span><strong>${escapeHtml(rateInfo.label)}</strong> (100% Free with coupon <strong>FREEDEL</strong>)</span>`;
       } else {
         badgeEl.style.background = '#f3faf5';
         badgeEl.style.border = '1px solid #b7ebd0';
         badgeEl.style.color = '#0f5132';
-        badgeEl.innerHTML = `<i class="fa fa-truck" style="margin-right:6px;color:#137333"></i> <span><strong>${rateInfo.label}</strong> (Fixed rate)</span>`;
+        badgeEl.innerHTML = `<i class="fa fa-truck" style="margin-right:6px;color:#137333"></i> <span><strong>${escapeHtml(rateInfo.label)}</strong> (Fixed rate)</span>`;
       }
     } else if (city || stateVal) {
       badgeEl.style.display = 'flex';
@@ -1405,7 +1384,7 @@ function renderCheckout() {
       badgeEl.style.background = '#fff8e6';
       badgeEl.style.border = '1px solid #ffe199';
       badgeEl.style.color = '#8f5800';
-      badgeEl.innerHTML = `<i class="fa fa-info-circle" style="margin-right:6px;color:#d97706"></i> <span>${rateInfo.message}</span>`;
+      badgeEl.innerHTML = `<i class="fa fa-info-circle" style="margin-right:6px;color:#d97706"></i> <span>${escapeHtml(rateInfo.message)}</span>`;
     } else {
       badgeEl.style.display = 'none';
       badgeEl.innerHTML = '';

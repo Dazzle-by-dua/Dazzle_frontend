@@ -508,7 +508,10 @@ async function handleLoginSubmit(event) {
     showAuthAlert("Welcome back, " + (res.user?.name || "Valued Customer") + "! Redirecting...", "success");
 
     const params = new URLSearchParams(window.location.search);
-    const redirectUrl = params.get("redirect") || "index.html";
+    const rawRedirect = params.get("redirect") || "index.html";
+    const redirectUrl = (window.DazzleUtils && window.DazzleUtils.sanitizeRedirectUrl)
+      ? window.DazzleUtils.sanitizeRedirectUrl(rawRedirect, "index.html")
+      : (rawRedirect.startsWith("http") || rawRedirect.startsWith("//") || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawRedirect) ? "index.html" : rawRedirect);
     setTimeout(() => {
       window.location.href = redirectUrl;
     }, 1000);
@@ -775,7 +778,9 @@ async function handleSignupStage3(event) {
 
     showAuthAlert("Account created successfully! Welcome to Dazzle by Dua.", "success");
     const params = new URLSearchParams(window.location.search);
-    const redirectUrl = params.get("redirect") || "index.html";
+    const redirectUrl = (window.DazzleUtils && window.DazzleUtils.sanitizeRedirectUrl)
+      ? window.DazzleUtils.sanitizeRedirectUrl(params.get("redirect"), "index.html")
+      : "index.html";
     setTimeout(() => {
       window.location.href = redirectUrl;
     }, 1200);
@@ -784,7 +789,9 @@ async function handleSignupStage3(event) {
     if (registrationCompleted || (window.DazzleApi && window.DazzleApi.customer && window.DazzleApi.customer.isLoggedIn())) {
       showAuthAlert("Account created successfully! Redirecting...", "success");
       const params = new URLSearchParams(window.location.search);
-      const redirectUrl = params.get("redirect") || "index.html";
+      const redirectUrl = (window.DazzleUtils && window.DazzleUtils.sanitizeRedirectUrl)
+        ? window.DazzleUtils.sanitizeRedirectUrl(params.get("redirect"), "index.html")
+        : "index.html";
       setTimeout(() => {
         window.location.href = redirectUrl;
       }, 1200);
@@ -796,7 +803,9 @@ async function handleSignupStage3(event) {
     if (errMsg.toLowerCase().includes("already exists") && window.DazzleApi && window.DazzleApi.customer && window.DazzleApi.customer.isLoggedIn()) {
       showAuthAlert("Welcome back! Redirecting...", "success");
       const params = new URLSearchParams(window.location.search);
-      const redirectUrl = params.get("redirect") || "index.html";
+      const redirectUrl = (window.DazzleUtils && window.DazzleUtils.sanitizeRedirectUrl)
+        ? window.DazzleUtils.sanitizeRedirectUrl(params.get("redirect"), "index.html")
+        : "index.html";
       setTimeout(() => {
         window.location.href = redirectUrl;
       }, 1200);

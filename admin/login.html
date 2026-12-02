@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <!-- Google Analytics 4 - Dazzle by Dua -->
@@ -311,12 +311,20 @@
       </div>
     </div>
 
+    <div class="form-group" id="admin-2fa-group" style="display:none;margin-bottom:1.1rem">
+      <label class="form-label" style="color:rgba(255,255,255,0.85);font-size:0.78rem" for="login-2fa-code">Two-Factor Authentication Code (6 digits or Recovery Code)</label>
+      <div class="input-wrapper">
+        <i class="fa fa-shield-alt input-icon-left"></i>
+        <input type="text" id="login-2fa-code" placeholder="123456" autocomplete="one-time-code" inputmode="numeric">
+      </div>
+    </div>
+
     <div class="login-options-row">
       <label class="remember-box">
         <input type="checkbox" id="login-remember">
         <span>Remember me</span>
       </label>
-      <span style="font-size:0.72rem;color:rgba(255,255,255,0.4)">Prototype Auth</span>
+      <span style="font-size:0.72rem;color:rgba(255,255,255,0.4)">Protected Auth</span>
     </div>
 
     <button type="submit" class="btn-submit-login" id="btn-login-submit">
@@ -328,7 +336,7 @@
   <!-- Demo credentials hint for testing -->
   <div class="demo-credentials-box" style="text-align:center;font-size:0.8rem;color:#AAA">
     <div>✦ Dazzle by Dua Store Administration Portal</div>
-    <div style="margin-top:0.35rem">Protected by JWT &amp; FastAPI Production Authentication</div>
+    <div style="margin-top:0.35rem">Protected by HttpOnly Cookies &amp; FastAPI Production Authentication</div>
   </div>
 
   <div class="back-to-store">
@@ -338,12 +346,17 @@
 
 <script src="auth.js"></script>
 <script>
-// If user already has an active authenticated session, redirect straight to index.html
-if (AdminAuth.isAuthenticated()) {
-  const params = new URLSearchParams(window.location.search);
-  const redirect = params.get("redirect") || "index.html";
-  window.location.replace(redirect);
-}
+// Verify active authenticated session cleanly before auto-redirecting (prevents open redirect or loop)
+(async function() {
+  if (AdminAuth.isAuthenticated()) {
+    const valid = await AdminAuth.verifySession();
+    if (valid) {
+      const params = new URLSearchParams(window.location.search);
+      const safeRedirect = AdminAuth.sanitizeRedirect(params.get("redirect"), "index.html");
+      window.location.replace(safeRedirect);
+    }
+  }
+})();
 
 // Toggle password visibility
 const passInput = document.getElementById("login-password");
@@ -356,7 +369,8 @@ toggleBtn.addEventListener("click", () => {
   toggleIcon.className = isPass ? "fa fa-eye-slash" : "fa fa-eye";
 });
 
-
+let _pending2FAToken = null;
+let _pendingRememberMe = false;
 
 // Form submission handler
 async function handleLoginSubmit(e) {
@@ -364,7 +378,10 @@ async function handleLoginSubmit(e) {
   const username = document.getElementById("login-username").value.trim();
   const password = document.getElementById("login-password").value.trim();
   const remember = document.getElementById("login-remember").checked;
+  const twoFaGroup = document.getElementById("admin-2fa-group");
+  const twoFaInput = document.getElementById("login-2fa-code");
   const submitBtn = document.getElementById("btn-login-submit");
+  const btnText = submitBtn.querySelector(".btn-text");
   const errorBox = document.getElementById("login-error");
   const errorText = document.getElementById("login-error-text");
 
@@ -373,20 +390,45 @@ async function handleLoginSubmit(e) {
   submitBtn.disabled = true;
 
   try {
-    const result = await AdminAuth.login(username, password, remember);
+    let result;
+    if (_pending2FAToken) {
+      const code = (twoFaInput.value || "").trim();
+      if (!code) {
+        errorText.textContent = "Please enter your 6-digit authenticator or recovery code.";
+        errorBox.classList.add("show");
+        submitBtn.classList.remove("loading");
+        submitBtn.disabled = false;
+        return;
+      }
+      result = await AdminAuth.verify2FA(_pending2FAToken, code, _pendingRememberMe);
+    } else {
+      result = await AdminAuth.login(username, password, remember);
+    }
 
-    if (!result.success) {
-      errorText.textContent = result.message || "Invalid username or password.";
+    if (result && result.requires_2fa && result.temp_token) {
+      _pending2FAToken = result.temp_token;
+      _pendingRememberMe = remember;
+      twoFaGroup.style.display = "block";
+      twoFaInput.required = true;
+      twoFaInput.focus();
+      if (btnText) btnText.textContent = "Verify 2FA & Sign In →";
+      submitBtn.classList.remove("loading");
+      submitBtn.disabled = false;
+      return;
+    }
+
+    if (!result || !result.success) {
+      errorText.textContent = (result && result.message) || "Invalid username or password.";
       errorBox.classList.add("show");
       submitBtn.classList.remove("loading");
       submitBtn.disabled = false;
       return;
     }
 
-    // Success! Redirect to target or dashboard
+    // Success! Sanitized redirect to target or dashboard
     const params = new URLSearchParams(window.location.search);
-    const redirectUrl = params.get("redirect") || "index.html";
-    window.location.replace(redirectUrl);
+    const safeRedirect = AdminAuth.sanitizeRedirect(params.get("redirect"), "index.html");
+    window.location.replace(safeRedirect);
   } catch (err) {
     console.error("Login error:", err);
     errorText.textContent = "An unexpected error occurred. Please try again.";

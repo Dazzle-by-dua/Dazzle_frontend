@@ -46,14 +46,51 @@ window.AdminApp = window.AdminApp || {
     this._startOrderPolling();
   },
 
+  _esc(val) {
+    if (window.DazzleUtils && typeof window.DazzleUtils.escapeHtml === "function") {
+      return window.DazzleUtils.escapeHtml(val);
+    }
+    if (val === null || val === undefined) return "";
+    return String(val)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;")
+      .replace(/`/g, "&#96;");
+  },
+
+  _safeUrl(url, fallback = "product_flower_necklace.jpg") {
+    if (window.DazzleUtils && typeof window.DazzleUtils.sanitizeUrl === "function") {
+      return window.DazzleUtils.sanitizeUrl(url, fallback);
+    }
+    if (url === null || url === undefined) return fallback;
+    const raw = String(url).trim();
+    if (!raw) return fallback;
+    const compact = raw.replace(/[\u0000-\u0020]+/g, "");
+    if (/^(?:javascript|vbscript|data|file):/i.test(compact) || raw.startsWith("//")) {
+      return fallback;
+    }
+    return raw;
+  },
+
+  _setStatusHtml(el, iconClass, msg) {
+    if (!el) return;
+    el.textContent = "";
+    const ic = document.createElement("i");
+    ic.className = iconClass;
+    el.appendChild(ic);
+    el.appendChild(document.createTextNode(" " + (msg == null ? "" : String(msg))));
+  },
+
   _startOrderPolling() {
     if (this._orderPollInterval) clearInterval(this._orderPollInterval);
     this._orderPollInterval = setInterval(async () => {
       try {
-        const authHeader = window.DazzleStore._getAuthHeader();
-        if (!authHeader || !authHeader.Authorization) return;
+        if (typeof AdminAuth !== "undefined" && !AdminAuth.isAuthenticated()) return;
         const res = await fetch(window.DazzleStore.API_BASE_URL + '/api/orders', {
-          headers: { ...authHeader, 'Content-Type': 'application/json' }
+          credentials: "include",
+          headers: { 'Content-Type': 'application/json', 'X-Auth-Mode': 'cookie' }
         });
         if (!res.ok) return;
         const orders = await res.json();
@@ -231,19 +268,23 @@ window.AdminApp = window.AdminApp || {
   },
 
   formatImgUrl(url, fallback = 'product_flower_necklace.jpg') {
-    if (!url) return fallback.startsWith('http') ? fallback : `../${fallback}`;
-    if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:') || url.startsWith('/uploads/')) {
-      return url;
+    const cleanFb = this._safeUrl(fallback, 'product_flower_necklace.jpg');
+    const fb = cleanFb.startsWith('http') || cleanFb.startsWith('../') || cleanFb.startsWith('/uploads/') ? cleanFb : `../${cleanFb}`;
+    if (!url) return fb;
+    const cleaned = this._safeUrl(url, "");
+    if (!cleaned) return fb;
+    if (cleaned.startsWith('http://') || cleaned.startsWith('https://') || cleaned.startsWith('/uploads/') || cleaned.startsWith('../')) {
+      return cleaned;
     }
-    return `../${url}`;
+    return `../${cleaned.replace(/^\/+/, '')}`;
   },
 
   async uploadToCloudinary(file, folder = "dazzle_by_dua") {
     if (!file) throw new Error("No file selected.");
 
-    // Validate image MIME type
-    if (file.type && !file.type.startsWith("image/")) {
-      throw new Error(`File "${file.name}" is not an image (${file.type}). Allowed formats: JPEG, PNG, WEBP, GIF, SVG, AVIF.`);
+    // Validate image MIME type (explicitly disallow SVG scripts on client too)
+    if (file.type && (!file.type.startsWith("image/") || file.type === "image/svg+xml")) {
+      throw new Error(`File "${file.name}" is not a supported raster image (${file.type}). Allowed formats: JPEG, PNG, WEBP, GIF, AVIF.`);
     }
 
     // Validate size (10 MB max)
@@ -252,9 +293,8 @@ window.AdminApp = window.AdminApp || {
       throw new Error(`"${file.name}" exceeds the 10 MB limit (${(file.size / (1024 * 1024)).toFixed(1)} MB). Please select a smaller image.`);
     }
 
-    // Verify admin authentication session
-    const token = (typeof AdminAuth !== 'undefined' && AdminAuth.getToken) ? AdminAuth.getToken() : null;
-    if (!token) {
+    // Verify admin authentication session (HttpOnly cookie + CSRF)
+    if (typeof AdminAuth !== 'undefined' && !AdminAuth.isAuthenticated()) {
       throw new Error("Admin session not found or expired. Please sign in to upload images.");
     }
 
@@ -262,9 +302,11 @@ window.AdminApp = window.AdminApp || {
     formData.append("file", file);
     formData.append("folder", folder);
 
-    const headers = {
-      "Authorization": `Bearer ${token}`
-    };
+    const headers = { "X-Auth-Mode": "cookie" };
+    if (typeof AdminAuth !== 'undefined' && AdminAuth.ensureCsrfToken) {
+      const csrfTok = await AdminAuth.ensureCsrfToken();
+      if (csrfTok) headers["X-CSRF-Token"] = csrfTok;
+    }
 
     let res;
     try {
@@ -314,7 +356,7 @@ window.AdminApp = window.AdminApp || {
 
     if (statusEl) {
       statusEl.className = "upload-status loading";
-      statusEl.innerHTML = `<i class="fa fa-spinner fa-spin"></i> Uploading "${file.name}" to Cloudinary...`;
+      this._setStatusHtml(statusEl, "fa fa-spinner fa-spin", `Uploading "${file.name}" to Cloudinary...`);
     }
 
     // Instant local preview while uploading
@@ -357,7 +399,7 @@ window.AdminApp = window.AdminApp || {
 
       if (statusEl) {
         statusEl.className = "upload-status success";
-        statusEl.innerHTML = `<i class="fa fa-check-circle"></i> Uploaded to Cloudinary (${data.format || 'img'}, ${((data.size || 0) / 1024).toFixed(1)} KB)`;
+        this._setStatusHtml(statusEl, "fa fa-check-circle", `Uploaded to Cloudinary (${data.format || 'img'}, ${((data.size || 0) / 1024).toFixed(1)} KB)`);
       }
       this.showToast(`✦ "${file.name}" uploaded to Cloudinary successfully!`);
     } catch (err) {
@@ -366,7 +408,7 @@ window.AdminApp = window.AdminApp || {
       if (previewEl && previousPreviewSrc) previewEl.src = previousPreviewSrc;
       if (statusEl) {
         statusEl.className = "upload-status error";
-        statusEl.innerHTML = `<i class="fa fa-exclamation-circle"></i> ${err.message || 'Upload failed'}`;
+        this._setStatusHtml(statusEl, "fa fa-exclamation-circle", err.message || 'Upload failed');
       }
       this.showToast(err.message || "Failed to upload image to Cloudinary", "error");
     } finally {
@@ -417,9 +459,9 @@ window.AdminApp = window.AdminApp || {
 
     listEl.innerHTML = this.currentProductGallery.map((imgUrl, idx) => `
       <div class="gallery-thumb-item" style="position:relative">
-        <img src="${this.formatImgUrl(imgUrl)}" alt="Gallery ${idx + 1}">
-        <button type="button" class="gallery-thumb-remove" onclick="AdminApp.removeProductGalleryImage(${idx})" title="Remove this photo">&times;</button>
-        <button type="button" style="position:absolute;bottom:2px;left:2px;background:rgba(26,26,26,0.85);color:var(--gold);border:none;border-radius:2px;font-size:0.65rem;padding:2px 4px;cursor:pointer" onclick="AdminApp.setAsPrimaryProductImage(${idx})" title="Make this the main product card photo">&#9733; Main</button>
+        <img src="${this._esc(this.formatImgUrl(imgUrl))}" alt="Gallery ${idx + 1}">
+        <button type="button" class="gallery-thumb-remove" onclick="AdminApp.removeProductGalleryImage(${Number(idx)})" title="Remove this photo">&times;</button>
+        <button type="button" style="position:absolute;bottom:2px;left:2px;background:rgba(26,26,26,0.85);color:var(--gold);border:none;border-radius:2px;font-size:0.65rem;padding:2px 4px;cursor:pointer" onclick="AdminApp.setAsPrimaryProductImage(${Number(idx)})" title="Make this the main product card photo">&#9733; Main</button>
       </div>
     `).join("");
   },
@@ -477,15 +519,15 @@ window.AdminApp = window.AdminApp || {
     if (statusEl) {
       if (successCount > 0 && errors.length === 0) {
         statusEl.className = "upload-status success";
-        statusEl.innerHTML = `<i class="fa fa-check-circle"></i> Added ${successCount} secondary image(s) to gallery.`;
+        this._setStatusHtml(statusEl, "fa fa-check-circle", `Added ${successCount} secondary image(s) to gallery.`);
         this.showToast(`Added ${successCount} gallery image(s).`);
       } else if (successCount > 0 && errors.length > 0) {
         statusEl.className = "upload-status error";
-        statusEl.innerHTML = `<i class="fa fa-exclamation-triangle"></i> Added ${successCount} photo(s), ${errors.length} failed.`;
+        this._setStatusHtml(statusEl, "fa fa-exclamation-triangle", `Added ${successCount} photo(s), ${errors.length} failed.`);
         this.showToast(`Added ${successCount} photo(s), but ${errors.length} failed.`, "error");
       } else {
         statusEl.className = "upload-status error";
-        statusEl.innerHTML = `<i class="fa fa-exclamation-circle"></i> Upload failed: ${errors[0] || 'Unknown error'}`;
+        this._setStatusHtml(statusEl, "fa fa-exclamation-circle", `Upload failed: ${errors[0] || 'Unknown error'}`);
       }
     }
     e.target.value = "";
@@ -581,7 +623,7 @@ window.AdminApp = window.AdminApp || {
     const statusEl = document.getElementById("cv-status-" + idx);
     if (statusEl) {
       statusEl.className = "upload-status loading";
-      statusEl.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Uploading "' + file.name + '" to Cloudinary...';
+      this._setStatusHtml(statusEl, "fa fa-spinner fa-spin", `Uploading "${file.name}" to Cloudinary...`);
     }
 
     this._activeUploads = (this._activeUploads || 0) + 1;
@@ -606,7 +648,7 @@ window.AdminApp = window.AdminApp || {
       console.error("Color variant primary upload error:", err);
       if (statusEl) {
         statusEl.className = "upload-status error";
-        statusEl.innerHTML = '<i class="fa fa-exclamation-circle"></i> ' + (err.message || 'Upload failed');
+        this._setStatusHtml(statusEl, "fa fa-exclamation-circle", err.message || 'Upload failed');
       }
       this.showToast("Upload failed: " + (err.message || err), "error");
     } finally {
@@ -665,13 +707,13 @@ window.AdminApp = window.AdminApp || {
     if (updatedStatusEl) {
       if (successCount > 0 && errors.length === 0) {
         updatedStatusEl.className = "upload-status success";
-        updatedStatusEl.innerHTML = '<i class="fa fa-check-circle"></i> Added ' + successCount + ' angle photo(s).';
+        this._setStatusHtml(updatedStatusEl, "fa fa-check-circle", `Added ${successCount} angle photo(s).`);
       } else if (successCount > 0) {
         updatedStatusEl.className = "upload-status error";
-        updatedStatusEl.innerHTML = '<i class="fa fa-exclamation-triangle"></i> Added ' + successCount + ', ' + errors.length + ' failed.';
+        this._setStatusHtml(updatedStatusEl, "fa fa-exclamation-triangle", `Added ${successCount}, ${errors.length} failed.`);
       } else {
         updatedStatusEl.className = "upload-status error";
-        updatedStatusEl.innerHTML = '<i class="fa fa-exclamation-circle"></i> ' + (errors[0] || 'Upload failed');
+        this._setStatusHtml(updatedStatusEl, "fa fa-exclamation-circle", errors[0] || 'Upload failed');
       }
     }
 
@@ -699,17 +741,19 @@ window.AdminApp = window.AdminApp || {
     }
 
     listEl.innerHTML = this.currentColorVariants.map((cv, idx) => {
+      const nIdx = Number(idx) || 0;
       const hasImg = cv.img && cv.img.trim().length > 0;
-      const imgSrc = hasImg ? this.formatImgUrl(cv.img) : '';
+      const imgSrc = hasImg ? this._esc(this.formatImgUrl(cv.img)) : '';
       const gallery = Array.isArray(cv.images) ? cv.images : [];
+      const safeColorAttr = this._esc(cv.color || '');
 
       return '<div class="color-variant-card" style="background:#fff;border:1px solid #E0D6C8;border-radius:8px;padding:0.95rem;box-shadow:0 1px 4px rgba(0,0,0,0.03);position:relative;">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:0.75rem;padding-bottom:0.6rem;border-bottom:1px solid #F0EAE1;">' +
           '<div style="display:flex;align-items:center;gap:0.5rem;flex:1;">' +
-            '<span style="font-size:0.75rem;font-weight:700;color:var(--gold);background:#FAF5ED;padding:3px 8px;border-radius:4px;border:1px solid #ECD9C2;">#' + (idx + 1) + '</span>' +
-            '<input type="text" class="form-control" style="font-size:0.85rem;font-weight:600;padding:0.4rem 0.65rem;" placeholder="e.g. 18K Champagne Gold, Rose Gold, Sterling Silver" value="' + (cv.color || '').replace(/"/g, '&quot;') + '" oninput="AdminApp.updateColorVariantName(' + idx + ', this.value)">' +
+            '<span style="font-size:0.75rem;font-weight:700;color:var(--gold);background:#FAF5ED;padding:3px 8px;border-radius:4px;border:1px solid #ECD9C2;">#' + (nIdx + 1) + '</span>' +
+            '<input type="text" class="form-control js-cv-name-input" data-cv-idx="' + nIdx + '" style="font-size:0.85rem;font-weight:600;padding:0.4rem 0.65rem;" placeholder="e.g. 18K Champagne Gold, Rose Gold, Sterling Silver" value="' + safeColorAttr + '">' +
           '</div>' +
-          '<button type="button" class="btn btn-outline btn-sm" style="color:#C62828;border-color:rgba(198,40,40,0.25);padding:0.35rem 0.65rem;" onclick="AdminApp.removeColorVariant(' + idx + ')" title="Remove this colour variant">' +
+          '<button type="button" class="btn btn-outline btn-sm" style="color:#C62828;border-color:rgba(198,40,40,0.25);padding:0.35rem 0.65rem;" onclick="AdminApp.removeColorVariant(' + nIdx + ')" title="Remove this colour variant">' +
             '<i class="fa fa-trash"></i> Remove' +
           '</button>' +
         '</div>' +
@@ -720,17 +764,17 @@ window.AdminApp = window.AdminApp || {
             '</div>' +
             '<div style="display:flex;align-items:center;gap:0.65rem;">' +
               '<div style="width:64px;height:64px;border-radius:6px;border:1px solid #D5C7B4;background:#fff;overflow:hidden;display:flex;align-items:center;justify-content:center;flex-shrink:0;">' +
-                (hasImg ? '<img src="' + imgSrc + '" style="width:100%;height:100%;object-fit:cover" alt="Variant ' + (idx + 1) + '">' : '<span style="font-size:0.65rem;color:var(--text-muted);text-align:center;padding:2px;">No photo</span>') +
+                (hasImg ? '<img src="' + imgSrc + '" style="width:100%;height:100%;object-fit:cover" alt="Variant ' + (nIdx + 1) + '">' : '<span style="font-size:0.65rem;color:var(--text-muted);text-align:center;padding:2px;">No photo</span>') +
               '</div>' +
               '<div style="flex:1;">' +
-                '<input type="file" id="cv-file-input-' + idx + '" accept="image/*" style="display:none" onchange="AdminApp.handleColorVariantPrimaryUpload(event, ' + idx + ')">' +
+                '<input type="file" id="cv-file-input-' + nIdx + '" accept="image/*" style="display:none" onchange="AdminApp.handleColorVariantPrimaryUpload(event, ' + nIdx + ')">' +
                 '<div style="display:flex;gap:0.35rem;flex-wrap:wrap;">' +
-                  '<button type="button" class="btn btn-gold btn-sm" style="font-size:0.72rem;padding:0.35rem 0.65rem;" onclick="document.getElementById(\'cv-file-input-' + idx + '\').click()">' +
+                  '<button type="button" class="btn btn-gold btn-sm" style="font-size:0.72rem;padding:0.35rem 0.65rem;" onclick="document.getElementById(\'cv-file-input-' + nIdx + '\').click()">' +
                     '<i class="fa fa-cloud-upload-alt"></i> ' + (hasImg ? 'Change Photo' : 'Upload Photo') +
                   '</button>' +
-                  (hasImg ? '<button type="button" class="btn btn-outline btn-sm" style="font-size:0.72rem;padding:0.35rem 0.5rem;" onclick="AdminApp.removeColorVariantPrimary(' + idx + ')" title="Reset photo"><i class="fa fa-times"></i></button>' : '') +
+                  (hasImg ? '<button type="button" class="btn btn-outline btn-sm" style="font-size:0.72rem;padding:0.35rem 0.5rem;" onclick="AdminApp.removeColorVariantPrimary(' + nIdx + ')" title="Reset photo"><i class="fa fa-times"></i></button>' : '') +
                 '</div>' +
-                '<div id="cv-status-' + idx + '" class="upload-status" style="margin-top:0.3rem;font-size:0.7rem;">' +
+                '<div id="cv-status-' + nIdx + '" class="upload-status" style="margin-top:0.3rem;font-size:0.7rem;">' +
                   (hasImg ? '<span style="color:#2E7D32"><i class="fa fa-check"></i> Uploaded</span>' : '<span style="color:var(--text-muted)">JPG, PNG, WEBP</span>') +
                 '</div>' +
               '</div>' +
@@ -742,24 +786,27 @@ window.AdminApp = window.AdminApp || {
               '<span style="font-size:0.68rem;color:var(--text-muted);font-weight:normal">(Optional)</span>' +
             '</div>' +
             '<div style="display:flex;gap:0.4rem;flex-wrap:wrap;min-height:36px;align-items:center;margin-bottom:0.4rem;">' +
-              (gallery.length ? gallery.map((gUrl, gIdx) => 
+              (gallery.length ? gallery.map((gUrl, gIdx) =>
                 '<div style="position:relative;width:42px;height:42px;border-radius:4px;overflow:hidden;border:1px solid #D5C7B4;flex-shrink:0;">' +
-                  '<img src="' + this.formatImgUrl(gUrl) + '" style="width:100%;height:100%;object-fit:cover" alt="Angle ' + (gIdx + 1) + '">' +
-                  '<button type="button" onclick="AdminApp.removeColorVariantGalleryImage(' + idx + ', ' + gIdx + ')" title="Remove angle" style="position:absolute;top:0;right:0;background:rgba(198,40,40,0.85);color:#fff;border:none;width:14px;height:14px;font-size:9px;line-height:14px;text-align:center;cursor:pointer;padding:0;">&times;</button>' +
+                  '<img src="' + this._esc(this.formatImgUrl(gUrl)) + '" style="width:100%;height:100%;object-fit:cover" alt="Angle ' + (Number(gIdx) + 1) + '">' +
+                  '<button type="button" onclick="AdminApp.removeColorVariantGalleryImage(' + nIdx + ', ' + (Number(gIdx) || 0) + ')" title="Remove angle" style="position:absolute;top:0;right:0;background:rgba(198,40,40,0.85);color:#fff;border:none;width:14px;height:14px;font-size:9px;line-height:14px;text-align:center;cursor:pointer;padding:0;">&times;</button>' +
                 '</div>'
               ).join('') : '<span style="font-size:0.7rem;color:var(--text-muted);font-style:italic">No additional angles uploaded</span>') +
             '</div>' +
             '<div>' +
-              '<input type="file" id="cv-gallery-file-input-' + idx + '" accept="image/*" multiple style="display:none" onchange="AdminApp.handleColorVariantGalleryUpload(event, ' + idx + ')">' +
-              '<button type="button" class="btn btn-outline btn-sm" style="font-size:0.72rem;padding:0.3rem 0.6rem;background:#fff;" onclick="document.getElementById(\'cv-gallery-file-input-' + idx + '\').click()">' +
+              '<input type="file" id="cv-gallery-file-input-' + nIdx + '" accept="image/*" multiple style="display:none" onchange="AdminApp.handleColorVariantGalleryUpload(event, ' + nIdx + ')">' +
+              '<button type="button" class="btn btn-outline btn-sm" style="font-size:0.72rem;padding:0.3rem 0.6rem;background:#fff;" onclick="document.getElementById(\'cv-gallery-file-input-' + nIdx + '\').click()">' +
                 '<i class="fa fa-plus-circle" style="color:var(--gold)"></i> Add Angle Photos' +
               '</button>' +
-              '<div id="cv-gallery-status-' + idx + '" class="upload-status" style="margin-top:0.25rem;font-size:0.7rem;"></div>' +
+              '<div id="cv-gallery-status-' + nIdx + '" class="upload-status" style="margin-top:0.25rem;font-size:0.7rem;"></div>' +
             '</div>' +
           '</div>' +
         '</div>' +
       '</div>';
     }).join('');
+    listEl.querySelectorAll(".js-cv-name-input").forEach(inp => {
+      inp.addEventListener("input", () => this.updateColorVariantName(parseInt(inp.dataset.cvIdx, 10) || 0, inp.value));
+    });
   },
 
   renderComboGallery() {
@@ -773,8 +820,8 @@ window.AdminApp = window.AdminApp || {
 
     listEl.innerHTML = this.currentComboGallery.map((imgUrl, idx) => `
       <div class="gallery-thumb-item">
-        <img src="${this.formatImgUrl(imgUrl)}" alt="Combo ${idx + 1}">
-        <button type="button" class="gallery-thumb-remove" onclick="AdminApp.removeComboGalleryImage(${idx})" title="Remove image">&times;</button>
+        <img src="${this._esc(this.formatImgUrl(imgUrl))}" alt="Combo ${Number(idx) + 1}">
+        <button type="button" class="gallery-thumb-remove" onclick="AdminApp.removeComboGalleryImage(${Number(idx) || 0})" title="Remove image">&times;</button>
       </div>
     `).join("");
   },
@@ -834,7 +881,15 @@ window.AdminApp = window.AdminApp || {
     }
     const icon = isError ? "fa-exclamation-triangle" : "fa-gem";
     const iconColor = isError ? "#E53935" : "var(--gold)";
-    toast.innerHTML = `<i class="fa ${icon}" style="color:${iconColor}"></i> <span>${msg}</span>`;
+    toast.textContent = "";
+    const ic = document.createElement("i");
+    ic.className = `fa ${icon}`;
+    ic.style.color = iconColor;
+    const span = document.createElement("span");
+    span.textContent = msg == null ? "" : String(msg);
+    toast.appendChild(ic);
+    toast.appendChild(document.createTextNode(" "));
+    toast.appendChild(span);
     container.appendChild(toast);
     setTimeout(() => {
       toast.style.opacity = "0";
@@ -879,19 +934,22 @@ window.AdminApp = window.AdminApp || {
       } else {
         recentOrdersTable.innerHTML = orders.slice(0, 5).map(o => `
           <tr>
-            <td><strong>#${o.id}</strong></td>
+            <td><strong>#${this._esc(o.id)}</strong></td>
             <td>
-              <div style="font-weight:600">${o.customer || 'Customer'}</div>
-              <div style="font-size:0.72rem;color:var(--text-muted)">${o.email || ''}</div>
+              <div style="font-weight:600">${this._esc(o.customer || 'Customer')}</div>
+              <div style="font-size:0.72rem;color:var(--text-muted)">${this._esc(o.email || '')}</div>
             </td>
-            <td>${o.date || ''}</td>
+            <td>${this._esc(o.date || '')}</td>
             <td><strong>₹${Number(o.total || 0).toLocaleString()}</strong></td>
-            <td><span class="badge-status ${this.getOrderStatusClass(o.status)}">${o.status}</span></td>
+            <td><span class="badge-status ${this.getOrderStatusClass(o.status)}">${this._esc(o.status)}</span></td>
             <td>
-              <button class="btn btn-outline btn-sm" onclick="AdminApp.openOrderDrawer('${o.id}')">View</button>
+              <button type="button" class="btn btn-outline btn-sm js-open-order" data-order-id="${this._esc(o.id)}">View</button>
             </td>
           </tr>
         `).join("");
+        recentOrdersTable.querySelectorAll(".js-open-order").forEach(btn => {
+          btn.addEventListener("click", () => this.openOrderDrawer(btn.dataset.orderId));
+        });
       }
     }
 
@@ -902,45 +960,51 @@ window.AdminApp = window.AdminApp || {
       if (oos.length === 0) {
         lowStockTable.innerHTML = `<tr><td colspan="4" class="text-center" style="padding:1.5rem;color:#2E7D32"><i class="fa fa-check-circle"></i> All products are currently in stock!</td></tr>`;
       } else {
-        lowStockTable.innerHTML = oos.map(p => `
+        lowStockTable.innerHTML = oos.map(p => {
+          const safeId = parseInt(p.id, 10) || 0;
+          return `
           <tr>
             <td>
               <div class="prod-thumb-row">
-                <img src="${this.formatImgUrl(p.img)}" class="prod-thumb" alt="${p.name}">
+                <img src="${this._esc(this.formatImgUrl(p.img))}" class="prod-thumb" alt="${this._esc(p.name)}">
                 <div>
-                  <div class="prod-title">${p.name}</div>
-                  <div class="prod-meta">${p.sku || ''}</div>
+                  <div class="prod-title">${this._esc(p.name)}</div>
+                  <div class="prod-meta">${this._esc(p.sku || '')}</div>
                 </div>
               </div>
             </td>
             <td><strong>₹${Number(p.price).toLocaleString()}</strong></td>
             <td><span class="badge-status status-outofstock">Out of Stock</span></td>
             <td>
-              <button class="btn btn-gold btn-sm" onclick="AdminApp.toggleProductStock(${p.id})">Restock</button>
+              <button type="button" class="btn btn-gold btn-sm" onclick="AdminApp.toggleProductStock(${safeId})">Restock</button>
             </td>
           </tr>
-        `).join("");
+        `;
+        }).join("");
       }
     }
 
     // Recent Reviews Widget
     const recentReviewsContainer = document.getElementById("dash-recent-reviews");
     if (recentReviewsContainer) {
-      recentReviewsContainer.innerHTML = reviews.slice(0, 3).map(r => `
+      recentReviewsContainer.innerHTML = reviews.slice(0, 3).map(r => {
+        const rawInitial = (r.name && String(r.name).trim()[0]) ? String(r.name).trim()[0].toUpperCase() : 'D';
+        return `
         <div style="padding:0.85rem 0;border-bottom:1px solid var(--border-color);display:flex;gap:0.75rem;align-items:flex-start">
           <div style="width:34px;height:34px;border-radius:50%;background:var(--gold-light);color:var(--gold-hover);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.85rem">
-            ${(r.name && r.name[0]) || 'D'}
+            ${this._esc(rawInitial)}
           </div>
           <div style="flex:1">
             <div style="display:flex;align-items:center;justify-content:space-between">
-              <strong style="font-size:0.85rem">${r.name}</strong>
+              <strong style="font-size:0.85rem">${this._esc(r.name || 'Customer')}</strong>
               <span style="color:var(--gold);font-size:0.8rem">${renderStars(r.rating || 5)}</span>
             </div>
-            <div style="font-size:0.74rem;color:var(--text-muted);margin:2px 0">${r.product || 'General'} &bull; ${r.date || ''}</div>
-            <p style="font-size:0.8rem;color:#444;margin-top:4px">&ldquo;${r.text}&rdquo;</p>
+            <div style="font-size:0.74rem;color:var(--text-muted);margin:2px 0">${this._esc(r.product || 'General')} &bull; ${this._esc(r.date || '')}</div>
+            <p style="font-size:0.8rem;color:#444;margin-top:4px">&ldquo;${this._esc(r.text || '')}&rdquo;</p>
           </div>
         </div>
-      `).join("");
+      `;
+      }).join("");
     }
   },
 
@@ -990,38 +1054,43 @@ window.AdminApp = window.AdminApp || {
     }
 
     tbody.innerHTML = prods.map(p => {
-      const badgesHTML = (p.badges || []).map(b => `<span class="badge badge-${b}" style="font-size:0.68rem;padding:0.15rem 0.4rem;border-radius:3px">${b}</span>`).join(" ");
+      const safeId = parseInt(p.id, 10) || 0;
+      const badgesHTML = (Array.isArray(p.badges) ? p.badges : []).map(b => {
+        const slug = String(b || '').replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
+        return `<span class="badge badge-${this._esc(slug)}" style="font-size:0.68rem;padding:0.15rem 0.4rem;border-radius:3px">${this._esc(b)}</span>`;
+      }).join(" ");
       const stockBadge = p.inStock
         ? `<span class="badge-status status-instock">&#10003; In Stock</span>`
         : `<span class="badge-status status-outofstock">&#10007; Out of Stock</span>`;
+      const safeName = this._esc(p.name || '');
 
       return `
-        <tr data-product-id="${p.id}">
+        <tr data-product-id="${safeId}">
           <td>
             <div class="prod-thumb-row">
-              <img src="${this.formatImgUrl(p.img)}" class="prod-thumb" alt="${p.name}" onerror="this.src='../product_flower_necklace.jpg'">
+              <img src="${this._esc(this.formatImgUrl(p.img))}" class="prod-thumb" alt="${safeName}" onerror="this.src='../product_flower_necklace.jpg'">
               <div>
-                <div class="prod-title">${p.name}</div>
-                <div class="prod-meta">SKU: ${p.sku || ('DBD-' + p.id)}</div>
+                <div class="prod-title">${safeName}</div>
+                <div class="prod-meta">SKU: ${this._esc(p.sku || ('DBD-' + safeId))}</div>
               </div>
             </div>
           </td>
-          <td><span style="text-transform:capitalize;font-weight:500">${p.category || 'General'}</span></td>
+          <td><span style="text-transform:capitalize;font-weight:500">${this._esc(p.category || 'General')}</span></td>
           <td>
-            <div><strong>₹${Number(p.price).toLocaleString()}</strong></div>
+            <div><strong>₹${Number(p.price || 0).toLocaleString()}</strong></div>
             ${p.oldPrice ? `<div style="font-size:0.72rem;color:var(--text-muted);text-decoration:line-through">₹${Number(p.oldPrice).toLocaleString()}</div>` : ''}
           </td>
           <td>${stockBadge}</td>
           <td>${badgesHTML || '<span style="color:var(--text-light)">&mdash;</span>'}</td>
-          <td><span style="color:var(--gold)">★</span> ${p.rating || 5} <span style="color:var(--text-muted);font-size:0.72rem">(${p.reviews || 0})</span></td>
+          <td><span style="color:var(--gold)">★</span> ${Number(p.rating || 5)} <span style="color:var(--text-muted);font-size:0.72rem">(${Number(p.reviews || 0)})</span></td>
           <td>
             <div style="display:flex;gap:0.4rem;align-items:center">
-              <button class="btn btn-outline btn-sm" onclick="AdminApp.openEditProductModal(${p.id})" title="Edit Product"><i class="fa fa-pen"></i></button>
-              <button class="btn btn-outline btn-sm" onclick="AdminApp.toggleProductStock(${p.id})" title="${p.inStock ? 'Mark Out of Stock' : 'Mark In Stock'}">
+              <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.openEditProductModal(${safeId})" title="Edit Product"><i class="fa fa-pen"></i></button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.toggleProductStock(${safeId})" title="${p.inStock ? 'Mark Out of Stock' : 'Mark In Stock'}">
                 <i class="fa ${p.inStock ? 'fa-toggle-on' : 'fa-toggle-off'}" style="color:${p.inStock ? 'var(--gold)' : '#999'}"></i>
               </button>
-              <a href="../product-details.html?id=${p.id}" target="_blank" class="btn btn-outline btn-sm" title="View in Store"><i class="fa fa-external-link-alt"></i></a>
-              <button class="btn btn-danger btn-sm" onclick="AdminApp.deleteProductPrompt(${p.id})" title="Delete Product"><i class="fa fa-trash"></i></button>
+              <a href="../product-details.html?id=${safeId}" target="_blank" class="btn btn-outline btn-sm" title="View in Store"><i class="fa fa-external-link-alt"></i></a>
+              <button type="button" class="btn btn-danger btn-sm" onclick="AdminApp.deleteProductPrompt(${safeId})" title="Delete Product"><i class="fa fa-trash"></i></button>
             </div>
           </td>
         </tr>
@@ -1072,7 +1141,7 @@ window.AdminApp = window.AdminApp || {
 
     select.innerHTML = list.map(c => {
       const cid = String(c.id || c.name || "").toLowerCase();
-      return `<option value="${cid}">${escapeHtml(c.name || cid)}</option>`;
+      return `<option value="${this._esc(cid)}">${this._esc(c.name || cid)}</option>`;
     }).join("");
 
     if (normalizedSelected && !Array.from(select.options).some(opt => opt.value === normalizedSelected)) {
@@ -1369,26 +1438,32 @@ window.AdminApp = window.AdminApp || {
     const grid = document.getElementById("categories-grid");
     if (!grid) return;
 
-    grid.innerHTML = cats.map(c => `
+    grid.innerHTML = cats.map(c => {
+      const safeId = this._esc(c.id || '');
+      const safeName = this._esc(c.name || '');
+      return `
       <div class="card" style="display:flex;flex-direction:column;justify-content:space-between">
         <div>
           <div style="width:100%;height:140px;border-radius:var(--radius-sm);overflow:hidden;background:#F0EAE1;margin-bottom:1rem">
-            <img src="${this.formatImgUrl(c.img)}" style="width:100%;height:140px;object-fit:cover" alt="${c.name}">
+            <img src="${this._esc(this.formatImgUrl(c.img))}" style="width:100%;height:140px;object-fit:cover" alt="${safeName}">
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.4rem">
-            <h3 style="font-family:'Playfair Display',serif;font-size:1.15rem;font-weight:700">${c.name}</h3>
-            <span class="sidebar-badge">${c.count || 0} Products</span>
+            <h3 style="font-family:'Playfair Display',serif;font-size:1.15rem;font-weight:700">${safeName}</h3>
+            <span class="sidebar-badge">${Number(c.count || 0)} Products</span>
           </div>
-          <p style="font-size:0.78rem;color:var(--text-muted);margin-bottom:0.75rem">${c.desc || 'Curated luxury collection'}</p>
-          <div style="font-size:0.72rem;color:var(--text-light);font-family:monospace">Slug: ${c.id}</div>
+          <p style="font-size:0.78rem;color:var(--text-muted);margin-bottom:0.75rem">${this._esc(c.desc || 'Curated luxury collection')}</p>
+          <div style="font-size:0.72rem;color:var(--text-light);font-family:monospace">Slug: ${safeId}</div>
         </div>
         <div style="display:flex;gap:0.5rem;margin-top:1.25rem;border-top:1px solid var(--border-color);padding-top:0.85rem">
-          <button class="btn btn-outline btn-sm" style="flex:1" onclick="AdminApp.openEditCategoryModal('${c.id}')"><i class="fa fa-pen"></i> Edit</button>
-          <a href="../shop.html?category=${c.id}" target="_blank" class="btn btn-outline btn-sm" title="View on Shop"><i class="fa fa-external-link-alt"></i></a>
-          <button class="btn btn-danger btn-sm" onclick="AdminApp.deleteCategoryPrompt('${c.id}')" title="Delete"><i class="fa fa-trash"></i></button>
+          <button type="button" class="btn btn-outline btn-sm js-cat-edit" data-cat-id="${safeId}" style="flex:1"><i class="fa fa-pen"></i> Edit</button>
+          <a href="../shop.html?category=${encodeURIComponent(c.id || '')}" target="_blank" class="btn btn-outline btn-sm" title="View on Shop"><i class="fa fa-external-link-alt"></i></a>
+          <button type="button" class="btn btn-danger btn-sm js-cat-del" data-cat-id="${safeId}" title="Delete"><i class="fa fa-trash"></i></button>
         </div>
       </div>
-    `).join("");
+    `;
+    }).join("");
+    grid.querySelectorAll(".js-cat-edit").forEach(b => b.addEventListener("click", () => this.openEditCategoryModal(b.dataset.catId)));
+    grid.querySelectorAll(".js-cat-del").forEach(b => b.addEventListener("click", () => this.deleteCategoryPrompt(b.dataset.catId)));
   },
 
   openAddCategoryModal() {
@@ -1488,27 +1563,30 @@ window.AdminApp = window.AdminApp || {
 
     tbody.innerHTML = orders.map(o => {
       const itemsCount = (o.items || []).reduce((s, it) => s + (it.qty || 1), 0);
+      const safeOrderId = this._esc(o.id || '');
+      const payStat = String(o.paymentStatus || 'Pending');
+      const payStatLower = payStat.toLowerCase();
       return `
         <tr>
-          <td><strong>#${o.id}</strong></td>
+          <td><strong>#${safeOrderId}</strong></td>
           <td>
-            <div style="font-weight:600">${o.customer || 'Customer'}</div>
-            <div style="font-size:0.72rem;color:var(--text-muted)">${o.email || ''} &bull; ${o.phone || ''}</div>
+            <div style="font-weight:600">${this._esc(o.customer || 'Customer')}</div>
+            <div style="font-size:0.72rem;color:var(--text-muted)">${this._esc(o.email || '')} &bull; ${this._esc(o.phone || '')}</div>
           </td>
-          <td>${o.date || 'Recent'}</td>
+          <td>${this._esc(o.date || 'Recent')}</td>
           <td>${itemsCount} item${itemsCount > 1 ? 's' : ''}</td>
           <td>
             <strong>₹${Number(o.total || 0).toLocaleString()}</strong>
             <div style="display:flex;align-items:center;gap:4px;margin-top:3px;flex-wrap:wrap">
-              <span class="badge" style="font-size:0.68rem;padding:2px 6px;border-radius:4px;font-weight:700;background:${(o.paymentStatus || '').toLowerCase() === 'paid' ? '#e6f4ea' : ((o.paymentStatus || '').toLowerCase() === 'failed' ? '#fde8e8' : '#fef7e0')};color:${(o.paymentStatus || '').toLowerCase() === 'paid' ? '#137333' : ((o.paymentStatus || '').toLowerCase() === 'failed' ? '#9b1c1c' : '#b06000')}">
-                ${(o.paymentStatus || 'Pending').toUpperCase()}
+              <span class="badge" style="font-size:0.68rem;padding:2px 6px;border-radius:4px;font-weight:700;background:${payStatLower === 'paid' ? '#e6f4ea' : (payStatLower === 'failed' ? '#fde8e8' : '#fef7e0')};color:${payStatLower === 'paid' ? '#137333' : (payStatLower === 'failed' ? '#9b1c1c' : '#b06000')}">
+                ${this._esc(payStat.toUpperCase())}
               </span>
-              <span style="font-size:0.7rem;color:var(--text-muted)">${o.paymentMethod || 'Online'}</span>
+              <span style="font-size:0.7rem;color:var(--text-muted)">${this._esc(o.paymentMethod || 'Online')}</span>
             </div>
-            ${o.razorpay_payment_id ? `<div style="font-size:0.68rem;color:var(--text-muted);font-family:monospace;margin-top:2px" title="Razorpay Payment ID">Ref: ${o.razorpay_payment_id}</div>` : (o.razorpay_order_id ? `<div style="font-size:0.68rem;color:var(--text-muted);font-family:monospace;margin-top:2px" title="Razorpay Order ID">RZP: ${o.razorpay_order_id}</div>` : '')}
+            ${o.razorpay_payment_id ? `<div style="font-size:0.68rem;color:var(--text-muted);font-family:monospace;margin-top:2px" title="Razorpay Payment ID">Ref: ${this._esc(o.razorpay_payment_id)}</div>` : (o.razorpay_order_id ? `<div style="font-size:0.68rem;color:var(--text-muted);font-family:monospace;margin-top:2px" title="Razorpay Order ID">RZP: ${this._esc(o.razorpay_order_id)}</div>` : '')}
           </td>
           <td>
-            <select class="form-select" style="font-size:0.75rem;padding:0.35rem 0.65rem;border-radius:var(--radius-pill)" onchange="AdminApp.changeOrderStatus('${o.id}', this.value)">
+            <select class="form-select js-order-status-select" data-order-id="${safeOrderId}" style="font-size:0.75rem;padding:0.35rem 0.65rem;border-radius:var(--radius-pill)">
               <option value="Processing" ${o.status === 'Processing' ? 'selected' : ''}>Processing</option>
               <option value="Packed" ${o.status === 'Packed' ? 'selected' : ''}>Packed</option>
               <option value="Shipped" ${o.status === 'Shipped' ? 'selected' : ''}>Shipped</option>
@@ -1518,11 +1596,17 @@ window.AdminApp = window.AdminApp || {
             </select>
           </td>
           <td>
-            <button class="btn btn-outline btn-sm" onclick="AdminApp.openOrderDrawer('${o.id}')"><i class="fa fa-eye"></i> Details</button>
+            <button type="button" class="btn btn-outline btn-sm js-open-order" data-order-id="${safeOrderId}"><i class="fa fa-eye"></i> Details</button>
           </td>
         </tr>
       `;
     }).join("");
+    tbody.querySelectorAll(".js-order-status-select").forEach(sel => {
+      sel.addEventListener("change", () => this.changeOrderStatus(sel.dataset.orderId, sel.value));
+    });
+    tbody.querySelectorAll(".js-open-order").forEach(btn => {
+      btn.addEventListener("click", () => this.openOrderDrawer(btn.dataset.orderId));
+    });
   },
 
   setOrderFilter(filter, el) {
@@ -1574,13 +1658,13 @@ window.AdminApp = window.AdminApp || {
     const payMethodEl = document.getElementById("drawer-payment-method");
     if (payMethodEl) {
       payMethodEl.innerHTML = `
-        ${payMethod}
+        ${this._esc(payMethod)}
         <span class="badge" style="margin-left:6px;font-size:0.68rem;padding:2px 6px;border-radius:4px;font-weight:700;background:${payStatus.toLowerCase() === 'paid' ? '#e6f4ea' : (payStatus.toLowerCase() === 'failed' ? '#fde8e8' : '#fef7e0')};color:${payStatus.toLowerCase() === 'paid' ? '#137333' : (payStatus.toLowerCase() === 'failed' ? '#9b1c1c' : '#b06000')}">
-          ${payStatus.toUpperCase()}
+          ${this._esc(payStatus.toUpperCase())}
         </span>
-        ${o.razorpay_payment_id ? `<div style="font-size:0.72rem;color:var(--text-muted);font-family:monospace;margin-top:4px"><strong>Razorpay Payment ID:</strong> ${o.razorpay_payment_id}</div>` : ''}
-        ${o.razorpay_order_id ? `<div style="font-size:0.72rem;color:var(--text-muted);font-family:monospace"><strong>Razorpay Order ID:</strong> ${o.razorpay_order_id}</div>` : ''}
-        ${o.paid_at ? `<div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px"><strong>Paid At:</strong> ${new Date(o.paid_at).toLocaleString()}</div>` : ''}
+        ${o.razorpay_payment_id ? `<div style="font-size:0.72rem;color:var(--text-muted);font-family:monospace;margin-top:4px"><strong>Razorpay Payment ID:</strong> ${this._esc(o.razorpay_payment_id)}</div>` : ''}
+        ${o.razorpay_order_id ? `<div style="font-size:0.72rem;color:var(--text-muted);font-family:monospace"><strong>Razorpay Order ID:</strong> ${this._esc(o.razorpay_order_id)}</div>` : ''}
+        ${o.paid_at ? `<div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px"><strong>Paid At:</strong> ${this._esc(new Date(o.paid_at).toLocaleString())}</div>` : ''}
       `;
     }
 
@@ -1607,12 +1691,12 @@ window.AdminApp = window.AdminApp || {
     if (itemsList) {
       itemsList.innerHTML = (o.items || []).map(it => `
         <div style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem 0;border-bottom:1px solid var(--border-color)">
-          <img src="../${it.img || 'product_flower_necklace.jpg'}" style="width:42px;height:42px;border-radius:4px;object-fit:cover" alt="${it.name}">
+          <img src="${this._esc(this.formatImgUrl(it.img || 'product_flower_necklace.jpg'))}" style="width:42px;height:42px;border-radius:4px;object-fit:cover" alt="${this._esc(it.name || '')}">
           <div style="flex:1">
-            <div style="font-weight:600;font-size:0.85rem">${it.name}</div>
-            <div style="font-size:0.72rem;color:var(--text-muted)">Qty: ${it.qty || 1} ${it.variant ? '&bull; ' + it.variant : ''}</div>
+            <div style="font-weight:600;font-size:0.85rem">${this._esc(it.name || '')}</div>
+            <div style="font-size:0.72rem;color:var(--text-muted)">Qty: ${Number(it.qty || 1)} ${it.variant ? '&bull; ' + this._esc(it.variant) : ''}</div>
           </div>
-          <div style="font-weight:700;font-size:0.85rem">₹${Number(it.price * (it.qty || 1)).toLocaleString()}</div>
+          <div style="font-weight:700;font-size:0.85rem">₹${Number((it.price || 0) * (it.qty || 1)).toLocaleString()}</div>
         </div>
       `).join("");
     }
@@ -1625,8 +1709,11 @@ window.AdminApp = window.AdminApp || {
     if (statusBtns) {
       const statuses = ["Processing", "Packed", "Shipped", "Delivered"];
       statusBtns.innerHTML = statuses.map(st => `
-        <button class="btn ${(o.status || '').toLowerCase() === st.toLowerCase() ? 'btn-gold' : 'btn-outline'} btn-sm" onclick="AdminApp.changeOrderStatus('${o.id}', '${st}')">${st}</button>
+        <button type="button" class="btn ${(o.status || '').toLowerCase() === st.toLowerCase() ? 'btn-gold' : 'btn-outline'} btn-sm js-drawer-status-btn" data-order-id="${this._esc(o.id)}" data-status="${st}">${st}</button>
       `).join(" ");
+      statusBtns.querySelectorAll(".js-drawer-status-btn").forEach(btn => {
+        btn.addEventListener("click", () => this.changeOrderStatus(btn.dataset.orderId, btn.dataset.status));
+      });
     }
 
     document.getElementById("drawer-order").classList.add("open");
@@ -1656,15 +1743,17 @@ window.AdminApp = window.AdminApp || {
       return;
     }
 
-    tbody.innerHTML = reviews.map(r => `
+    tbody.innerHTML = reviews.map(r => {
+      const safeRevId = parseInt(r.id, 10) || 0;
+      return `
       <tr>
         <td>
-          <div style="font-weight:600">${r.name}</div>
-          <div style="font-size:0.72rem;color:var(--text-muted)">${r.date || ''}</div>
+          <div style="font-weight:600">${this._esc(r.name || 'Customer')}</div>
+          <div style="font-size:0.72rem;color:var(--text-muted)">${this._esc(r.date || '')}</div>
         </td>
-        <td><strong>${r.product || 'General'}</strong></td>
-        <td><span style="color:var(--gold)">${renderStars(r.rating || 5)}</span> (${r.rating || 5})</td>
-        <td style="max-width:300px"><p style="font-size:0.8rem;color:#444">&ldquo;${r.text}&rdquo;</p></td>
+        <td><strong>${this._esc(r.product || 'General')}</strong></td>
+        <td><span style="color:var(--gold)">${renderStars(r.rating || 5)}</span> (${Number(r.rating || 5)})</td>
+        <td style="max-width:300px"><p style="font-size:0.8rem;color:#444">&ldquo;${this._esc(r.text || '')}&rdquo;</p></td>
         <td>
           ${r.verified ? '<span style="color:#2E7D32;font-size:0.75rem;font-weight:600">&#10003; Verified</span>' : '<span style="color:var(--text-muted);font-size:0.75rem">Unverified</span>'}
         </td>
@@ -1675,15 +1764,16 @@ window.AdminApp = window.AdminApp || {
         </td>
         <td>
           <div style="display:flex;gap:0.4rem">
-            <button class="btn btn-outline btn-sm" onclick="AdminApp.toggleReviewApproval(${r.id})" title="${r.approved !== false ? 'Hide Review' : 'Approve Review'}">
+            <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.toggleReviewApproval(${safeRevId})" title="${r.approved !== false ? 'Hide Review' : 'Approve Review'}">
               <i class="fa ${r.approved !== false ? 'fa-eye-slash' : 'fa-check'}"></i>
             </button>
-            <button class="btn btn-outline btn-sm" onclick="AdminApp.openEditReviewModal(${r.id})" title="Edit Review"><i class="fa fa-pen"></i></button>
-            <button class="btn btn-danger btn-sm" onclick="AdminApp.deleteReviewPrompt(${r.id})" title="Delete Review"><i class="fa fa-trash"></i></button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.openEditReviewModal(${safeRevId})" title="Edit Review"><i class="fa fa-pen"></i></button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="AdminApp.deleteReviewPrompt(${safeRevId})" title="Delete Review"><i class="fa fa-trash"></i></button>
           </div>
         </td>
       </tr>
-    `).join("");
+    `;
+    }).join("");
   },
 
   setReviewFilter(filter, el) {
@@ -1716,7 +1806,7 @@ window.AdminApp = window.AdminApp || {
     if (prodSelect) {
       const prods = DazzleStore.getProducts();
       prodSelect.innerHTML = `<option value="General">General Store Review</option>` +
-        prods.map(p => `<option value="${p.name}">${p.name}</option>`).join("");
+        prods.map(p => `<option value="${this._esc(p.name)}">${this._esc(p.name)}</option>`).join("");
     }
 
     document.getElementById("modal-review").classList.add("open");
@@ -1739,7 +1829,7 @@ window.AdminApp = window.AdminApp || {
     if (prodSelect) {
       const prods = DazzleStore.getProducts();
       prodSelect.innerHTML = `<option value="General">General Store Review</option>` +
-        prods.map(p => `<option value="${p.name}" ${p.name === r.product ? 'selected' : ''}>${p.name}</option>`).join("");
+        prods.map(p => `<option value="${this._esc(p.name)}" ${p.name === r.product ? 'selected' : ''}>${this._esc(p.name)}</option>`).join("");
     }
 
     document.getElementById("modal-review").classList.add("open");
@@ -1795,13 +1885,15 @@ window.AdminApp = window.AdminApp || {
     // Coupons Table
     const couponTbody = document.getElementById("coupons-table-body");
     if (couponTbody) {
-      couponTbody.innerHTML = (offers.coupons || []).map(c => `
+      couponTbody.innerHTML = (offers.coupons || []).map(c => {
+        const safeCid = this._esc(c.id || '');
+        return `
         <tr>
-          <td><strong style="color:var(--gold);letter-spacing:0.04em">${c.code}</strong></td>
-          <td>${c.title || c.code}</td>
-          <td>${c.type === 'free_shipping' ? 'Free Express Shipping' : c.discount + '% OFF'}</td>
+          <td><strong style="color:var(--gold);letter-spacing:0.04em">${this._esc(c.code || '')}</strong></td>
+          <td>${this._esc(c.title || c.code || '')}</td>
+          <td>${c.type === 'free_shipping' ? 'Free Express Shipping' : this._esc(c.discount ?? 0) + '% OFF'}</td>
           <td>₹${Number(c.minOrder || 0).toLocaleString()}</td>
-          <td>${c.expiry || 'No Expiry'}</td>
+          <td>${this._esc(c.expiry || 'No Expiry')}</td>
           <td>
             <span class="badge-status ${c.active !== false ? 'status-approved' : 'status-outofstock'}">
               ${c.active !== false ? 'Active' : 'Inactive'}
@@ -1809,41 +1901,49 @@ window.AdminApp = window.AdminApp || {
           </td>
           <td>
             <div style="display:flex;gap:0.4rem">
-              <button class="btn btn-outline btn-sm" onclick="AdminApp.openEditCouponModal('${c.id}')"><i class="fa fa-pen"></i></button>
-              <button class="btn btn-danger btn-sm" onclick="AdminApp.deleteCouponPrompt('${c.id}')"><i class="fa fa-trash"></i></button>
+              <button type="button" class="btn btn-outline btn-sm js-cp-edit" data-coupon-id="${safeCid}"><i class="fa fa-pen"></i></button>
+              <button type="button" class="btn btn-danger btn-sm js-cp-del" data-coupon-id="${safeCid}"><i class="fa fa-trash"></i></button>
             </div>
           </td>
         </tr>
-      `).join("");
+      `;
+      }).join("");
+      couponTbody.querySelectorAll(".js-cp-edit").forEach(b => b.addEventListener("click", () => this.openEditCouponModal(b.dataset.couponId)));
+      couponTbody.querySelectorAll(".js-cp-del").forEach(b => b.addEventListener("click", () => this.deleteCouponPrompt(b.dataset.couponId)));
     }
 
     // Combos Grid
     const combosGrid = document.getElementById("combos-admin-grid");
     if (combosGrid) {
-      combosGrid.innerHTML = (offers.combos || []).map(cb => `
+      combosGrid.innerHTML = (offers.combos || []).map(cb => {
+        const safeComboId = this._esc(cb.id || '');
+        return `
         <div class="card" style="display:flex;flex-direction:column;justify-content:space-between">
           <div>
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem">
-              <h3 style="font-family:'Playfair Display',serif;font-size:1.15rem;font-weight:700">${cb.name}</h3>
-              <span class="sidebar-badge">${cb.discount || 'Special'}</span>
+              <h3 style="font-family:'Playfair Display',serif;font-size:1.15rem;font-weight:700">${this._esc(cb.name || '')}</h3>
+              <span class="sidebar-badge">${this._esc(cb.discount || 'Special')}</span>
             </div>
             <div style="display:flex;gap:0.4rem;margin-bottom:1rem">
-              ${(cb.images || []).map(img => `<img src="../${img}" style="width:48px;height:48px;border-radius:4px;object-fit:cover;border:1px solid var(--border-color)" alt="item">`).join("")}
+              ${(cb.images || []).map(img => `<img src="${this._esc(this.formatImgUrl(img))}" style="width:48px;height:48px;border-radius:4px;object-fit:cover;border:1px solid var(--border-color)" alt="item">`).join("")}
             </div>
             <ul style="font-size:0.78rem;color:var(--text-muted);padding-left:1.2rem;margin-bottom:1rem">
-              ${(cb.items || []).map(it => `<li>${it}</li>`).join("")}
+              ${(cb.items || []).map(it => `<li>${this._esc(it)}</li>`).join("")}
             </ul>
             <div style="display:flex;align-items:baseline;gap:0.5rem">
-              <span style="font-size:1.1rem;font-weight:700">₹${Number(cb.price).toLocaleString()}</span>
-              <span style="font-size:0.8rem;color:var(--text-muted);text-decoration:line-through">₹${Number(cb.oldPrice).toLocaleString()}</span>
+              <span style="font-size:1.1rem;font-weight:700">₹${Number(cb.price || 0).toLocaleString()}</span>
+              <span style="font-size:0.8rem;color:var(--text-muted);text-decoration:line-through">₹${Number(cb.oldPrice || 0).toLocaleString()}</span>
             </div>
           </div>
           <div style="display:flex;gap:0.5rem;margin-top:1.25rem;border-top:1px solid var(--border-color);padding-top:0.85rem">
-            <button class="btn btn-outline btn-sm" style="flex:1" onclick="AdminApp.openEditComboModal('${cb.id}')"><i class="fa fa-pen"></i> Edit</button>
-            <button class="btn btn-danger btn-sm" onclick="AdminApp.deleteComboPrompt('${cb.id}')"><i class="fa fa-trash"></i></button>
+            <button type="button" class="btn btn-outline btn-sm js-combo-edit" data-combo-id="${safeComboId}" style="flex:1"><i class="fa fa-pen"></i> Edit</button>
+            <button type="button" class="btn btn-danger btn-sm js-combo-del" data-combo-id="${safeComboId}"><i class="fa fa-trash"></i></button>
           </div>
         </div>
-      `).join("");
+      `;
+      }).join("");
+      combosGrid.querySelectorAll(".js-combo-edit").forEach(b => b.addEventListener("click", () => this.openEditComboModal(b.dataset.comboId)));
+      combosGrid.querySelectorAll(".js-combo-del").forEach(b => b.addEventListener("click", () => this.deleteComboPrompt(b.dataset.comboId)));
     }
   },
 
@@ -2144,14 +2244,17 @@ window.AdminApp = window.AdminApp || {
       <div style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem;background:#FFF;border:1px solid var(--border-color);border-radius:var(--radius-sm);margin-bottom:0.5rem">
         <i class="fa fa-bars" style="color:var(--text-light);cursor:grab"></i>
         <div style="flex:1">
-          <input type="text" class="form-control" value="${item.name}" onchange="AdminApp.updateNavItem(${i}, 'name', this.value)" style="font-weight:600">
+          <input type="text" class="form-control js-nav-input" data-idx="${Number(i)}" data-field="name" value="${this._esc(item.name || '')}" style="font-weight:600">
         </div>
         <div style="flex:1">
-          <input type="text" class="form-control" value="${item.href}" onchange="AdminApp.updateNavItem(${i}, 'href', this.value)">
+          <input type="text" class="form-control js-nav-input" data-idx="${Number(i)}" data-field="href" value="${this._esc(item.href || '')}">
         </div>
-        <button class="btn btn-danger btn-sm" onclick="AdminApp.deleteNavItem(${i})" title="Remove"><i class="fa fa-trash"></i></button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="AdminApp.deleteNavItem(${Number(i)})" title="Remove"><i class="fa fa-trash"></i></button>
       </div>
     `).join("");
+    list.querySelectorAll(".js-nav-input").forEach(inp => {
+      inp.addEventListener("change", () => this.updateNavItem(parseInt(inp.dataset.idx, 10) || 0, inp.dataset.field, inp.value));
+    });
   },
 
   async updateNavItem(idx, field, val) {
@@ -2197,7 +2300,7 @@ window.AdminApp = window.AdminApp || {
 
     let items = [];
     try {
-      const res = await fetch(`${API_BASE_URL}/api/media`);
+      const res = await fetch(`${API_BASE_URL}/api/media`, { credentials: "include" });
       if (res.ok) {
         items = await res.json();
       }
@@ -2224,29 +2327,32 @@ window.AdminApp = window.AdminApp || {
     }
 
     grid.innerHTML = combined.map(m => {
-      const displayUrl = m.secure_url || m.url || m.filename;
+      const displayUrl = String(m.secure_url || m.url || m.filename || '');
       const fullImgSrc = this.formatImgUrl(displayUrl);
       const isCloudinary = displayUrl.startsWith("http://") || displayUrl.startsWith("https://");
-      const pubId = m.public_id || m.filename;
+      const pubId = String(m.public_id || m.filename || '');
+      const safeDisplayUrl = this._esc(displayUrl);
+      const safeFullSrc = this._esc(fullImgSrc);
+      const safePubId = this._esc(pubId);
 
       return `
         <div class="media-card">
           <div class="media-thumb-wrap" style="position:relative;height:160px;background:#F0EAE1;overflow:hidden">
-            <img src="${fullImgSrc}" alt="${m.title || m.filename}" style="width:100%;height:100%;object-fit:cover" loading="lazy">
+            <img src="${safeFullSrc}" alt="${this._esc(m.title || m.filename || 'Media')}" style="width:100%;height:100%;object-fit:cover" loading="lazy">
             ${isCloudinary ? `<span style="position:absolute;top:6px;left:6px;background:rgba(26,26,26,0.8);color:var(--gold);font-size:0.68rem;padding:2px 6px;border-radius:3px;font-weight:600"><i class="fa fa-cloud"></i> Cloudinary</span>` : ''}
           </div>
           <div class="media-details" style="padding:0.85rem">
-            <div class="media-filename" style="font-weight:600;font-size:0.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${m.filename || displayUrl}">${m.filename || 'Cloudinary Image'}</div>
-            <div style="font-size:0.72rem;color:var(--text-muted);margin:0.2rem 0">${m.title || (isCloudinary ? 'Cloudinary Photography' : 'Store Asset')}</div>
+            <div class="media-filename" style="font-weight:600;font-size:0.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${this._esc(m.filename || displayUrl)}">${this._esc(m.filename || 'Cloudinary Image')}</div>
+            <div style="font-size:0.72rem;color:var(--text-muted);margin:0.2rem 0">${this._esc(m.title || (isCloudinary ? 'Cloudinary Photography' : 'Store Asset'))}</div>
             <div class="media-actions" style="display:flex;gap:0.4rem;margin-top:0.65rem">
-              <button type="button" class="btn btn-outline btn-xs" style="flex:1" onclick="AdminApp.copyMediaUrl('${displayUrl}')" title="Copy URL">
+              <button type="button" class="btn btn-outline btn-xs js-copy-media" data-url="${safeDisplayUrl}" style="flex:1" title="Copy URL">
                 <i class="fa fa-copy"></i> Copy URL
               </button>
-              <a href="${fullImgSrc}" target="_blank" class="btn btn-outline btn-xs" title="View Full Image">
+              <a href="${safeFullSrc}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs" title="View Full Image">
                 <i class="fa fa-external-link-alt"></i>
               </a>
               ${m.id && isCloudinary ? `
-              <button type="button" class="btn btn-danger btn-xs" onclick="AdminApp.deleteMediaPrompt('${pubId}')" title="Delete from Cloudinary">
+              <button type="button" class="btn btn-danger btn-xs js-del-media" data-pub-id="${safePubId}" title="Delete from Cloudinary">
                 <i class="fa fa-trash"></i>
               </button>` : ''}
             </div>
@@ -2254,6 +2360,8 @@ window.AdminApp = window.AdminApp || {
         </div>
       `;
     }).join("");
+    grid.querySelectorAll(".js-copy-media").forEach(b => b.addEventListener("click", () => this.copyMediaUrl(b.dataset.url)));
+    grid.querySelectorAll(".js-del-media").forEach(b => b.addEventListener("click", () => this.deleteMediaPrompt(b.dataset.pubId)));
   },
 
   async handleMediaLibraryUpload(e) {
@@ -2280,10 +2388,15 @@ window.AdminApp = window.AdminApp || {
   async deleteMediaPrompt(identifier) {
     if (confirm("Are you sure you want to delete this media asset from Cloudinary and MongoDB?")) {
       try {
-        const token = (typeof AdminAuth !== 'undefined' && AdminAuth.getToken) ? AdminAuth.getToken() : null;
+        const headers = { "X-Auth-Mode": "cookie" };
+        if (typeof AdminAuth !== 'undefined' && AdminAuth.ensureCsrfToken) {
+          const csrfTok = await AdminAuth.ensureCsrfToken();
+          if (csrfTok) headers["X-CSRF-Token"] = csrfTok;
+        }
         const res = await fetch(`${API_BASE_URL}/api/media/${encodeURIComponent(identifier)}`, {
           method: "DELETE",
-          headers: token ? { "Authorization": `Bearer ${token}` } : {}
+          headers,
+          credentials: "include"
         });
         if (!res.ok) throw new Error("Deletion failed on server.");
         this.showToast("Media asset deleted from Cloudinary & database.");
@@ -2357,29 +2470,58 @@ window.AdminApp = window.AdminApp || {
     document.getElementById("modal-import").classList.add("open");
   },
 
-  confirmImportData() {
+  async confirmImportData() {
     const text = document.getElementById("import-json-area").value.trim();
     if (!text) {
       alert("Please paste valid JSON data to import.");
       return;
     }
-    const success = DazzleStore.importAll(text);
-    if (success) {
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (e) {
+      alert("Invalid JSON syntax. Import aborted.");
+      return;
+    }
+    const adminPassword = prompt("Enter your Admin Password to authorize database restore from backup:");
+    if (adminPassword === null || !adminPassword.trim()) {
+      return;
+    }
+    try {
+      if (window.DazzleApi && window.DazzleApi.backup && typeof window.DazzleApi.backup.import === "function") {
+        await window.DazzleApi.backup.import(parsed, adminPassword.trim());
+      } else {
+        await DazzleStore._api("/api/backup/import", "POST", parsed, {
+          "X-Admin-Confirm": "true",
+          "X-Admin-Password": adminPassword.trim()
+        });
+      }
+      DazzleStore.importAll(parsed);
       this.closeModal("modal-import");
-      this.showToast("✦ Store data successfully restored from backup!");
+      this.showToast("✦ Store data validated and restored from backup!");
       this.renderCurrentView();
       this.updateSidebarBadges();
-    } else {
-      alert("Invalid JSON data format. Import aborted.");
+    } catch (err) {
+      this.showToast(err.message || "Backup restore failed.", "error");
     }
   },
 
   async resetStoreDataPrompt() {
-    if (confirm("Reset the entire Dazzle by Dua store to initial factory defaults in MongoDB? This will restore original products, categories, reviews, and orders.")) {
-      await DazzleStore.resetAll();
+    const confirmation = prompt("DANGER: Type RESET to confirm factory reset of store data (disabled in production):");
+    if (confirmation !== "RESET") {
+      return;
+    }
+    const adminPassword = prompt("Enter your Admin Password to authorize factory reset:");
+    if (adminPassword === null || !adminPassword.trim()) {
+      return;
+    }
+    try {
+      await DazzleStore.resetAll(adminPassword.trim());
       this.showToast("✦ Store reset to factory defaults in MongoDB.");
       this.renderCurrentView();
       this.updateSidebarBadges();
+    } catch (err) {
+      this.showToast(err.message || "Reset rejected by server.", "error");
     }
   },
 

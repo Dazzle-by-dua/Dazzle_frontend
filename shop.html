@@ -513,13 +513,13 @@ function populateShopFilters() {
     const currentVal = catSelect.value;
     const cats = DazzleStore.getCategories();
     catSelect.innerHTML = `<option value="all">All Categories</option>` +
-      cats.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+      cats.map(c => `<option value="${escapeHtml(c.id || '')}">${escapeHtml(c.name || '')}</option>`).join('');
     if (currentVal) catSelect.value = currentVal;
   }
   const reviewProdSelect = document.querySelector('.write-review-form select');
   if (reviewProdSelect) {
     const prods = DazzleStore.getProducts();
-    reviewProdSelect.innerHTML = prods.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
+    reviewProdSelect.innerHTML = prods.map(p => `<option value="${escapeHtml(p.name || '')}">${escapeHtml(p.name || '')}</option>`).join('');
   }
 }
 window.populateShopFilters = populateShopFilters;
@@ -605,14 +605,14 @@ document.addEventListener('DOMContentLoaded', () => {
   if (catSelect) {
     const cats = DazzleStore.getCategories();
     catSelect.innerHTML = `<option value="all">All Categories</option>` +
-      cats.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+      cats.map(c => `<option value="${escapeHtml(c.id || '')}">${escapeHtml(c.name || '')}</option>`).join('');
   }
 
   // Populate review form product select
   const reviewProdSelect = document.getElementById('review-product-select') || document.querySelector('.write-review-form select');
   if (reviewProdSelect) {
     const prods = DazzleStore.getProducts();
-    reviewProdSelect.innerHTML = prods.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
+    reviewProdSelect.innerHTML = prods.map(p => `<option value="${escapeHtml(p.name || '')}">${escapeHtml(p.name || '')}</option>`).join('');
   }
 
   // Check customer authentication for review form

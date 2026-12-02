@@ -265,7 +265,10 @@ function selectProductColour(idx) {
   if (main && cv.img) {
     main.style.opacity = "0.35";
     setTimeout(() => {
-      main.src = cv.img;
+      const safeMainImg = (window.DazzleUtils && window.DazzleUtils.sanitizeUrl)
+        ? window.DazzleUtils.sanitizeUrl(cv.img, 'product_flower_necklace.jpg')
+        : 'product_flower_necklace.jpg';
+      main.src = safeMainImg;
       main.style.opacity = "1";
     }, 120);
   }
@@ -274,11 +277,19 @@ function selectProductColour(idx) {
   const thumbsContainer = document.getElementById("gallery-thumbs-list");
   if (thumbsContainer) {
     const variantImages = (cv.images && cv.images.length) ? [cv.img, ...cv.images] : [cv.img || currentProduct.img];
-    thumbsContainer.innerHTML = variantImages.map((im, i) => `
-      <div class="gallery-thumb ${i === 0 ? "active" : ""}" onclick="switchGalleryImage(this, '${im}')">
-        <img src="${im}" alt="${escapeHtml(currentProduct.name)} - ${escapeHtml(cv.color)} angle ${i + 1}">
+    thumbsContainer.innerHTML = variantImages.map((im, i) => {
+      const safeIm = (window.DazzleUtils && window.DazzleUtils.sanitizeUrl)
+        ? window.DazzleUtils.sanitizeUrl(im, 'product_flower_necklace.jpg')
+        : 'product_flower_necklace.jpg';
+      return `
+      <div class="gallery-thumb js-gallery-thumb ${i === 0 ? "active" : ""}" data-img="${escapeHtml(safeIm)}">
+        <img src="${escapeHtml(safeIm)}" alt="${escapeHtml(currentProduct.name)} - ${escapeHtml(cv.color)} angle ${i + 1}">
       </div>
-    `).join("");
+    `;
+    }).join("");
+    thumbsContainer.querySelectorAll(".js-gallery-thumb").forEach(el => {
+      el.addEventListener("click", () => switchGalleryImage(el, el.dataset.img));
+    });
   }
 }
 
@@ -420,7 +431,10 @@ function renderProductDetails() {
   const hasOldPrice = currentProduct.oldPrice && Number(currentProduct.oldPrice) > Number(currentProduct.price);
   const discountPct = hasOldPrice ? Math.round(((currentProduct.oldPrice - currentProduct.price) / currentProduct.oldPrice) * 100) : 0;
   const inWish = isInWishlist(currentProduct.id);
-  const badgesHTML = (currentProduct.badges || []).map(b => `<span class="badge badge-${b}">${b}</span>`).join("");
+  const badgesHTML = (currentProduct.badges || []).map(b => {
+    const slug = String(b || "").replace(/[^a-zA-Z0-9_-]/g, "").toLowerCase();
+    return `<span class="badge badge-${escapeHtml(slug)}">${escapeHtml(b)}</span>`;
+  }).join("");
   const stockBadge = currentProduct.inStock
     ? `<span class="badge" style="background:#E8F5E9;color:#2E7D32;border:1px solid #C8E6C9">&#10003; In Stock</span>`
     : `<span class="badge badge-oos">Out of Stock</span>`;
@@ -436,24 +450,32 @@ function renderProductDetails() {
     ? ((selectedColorVariant.images && selectedColorVariant.images.length) ? [selectedColorVariant.img, ...selectedColorVariant.images] : [selectedColorVariant.img])
     : info.images;
 
+  const safeUrl = (u, fb = "product_flower_necklace.jpg") => (window.DazzleUtils && window.DazzleUtils.sanitizeUrl) ? window.DazzleUtils.sanitizeUrl(u, fb) : fb;
+
   // Gallery Thumbnails
-  const thumbsHTML = initialImages.map((img, i) => `
-    <div class="gallery-thumb ${i === 0 ? 'active' : ''}" onclick="switchGalleryImage(this, '${img}')">
-      <img src="${img}" alt="${escapeHtml(currentProduct.name)} preview thumbnail ${i+1}">
+  const thumbsHTML = initialImages.map((img, i) => {
+    const safeIm = safeUrl(img);
+    return `
+    <div class="gallery-thumb js-gallery-thumb ${i === 0 ? 'active' : ''}" data-img="${escapeHtml(safeIm)}">
+      <img src="${escapeHtml(safeIm)}" alt="${escapeHtml(currentProduct.name)} preview thumbnail ${i+1}">
     </div>
-  `).join("");
+  `;
+  }).join("");
 
   // Colour Selection Section HTML
   let colorVariantsSectionHTML = "";
   if (currentColorVariants.length > 0) {
-    const colorThumbsHTML = currentColorVariants.map((cv, idx) => `
-      <div class="colour-thumb-item ${idx === 0 ? 'active' : ''}" onclick="selectProductColour(${idx})" title="${escapeHtml(cv.color)}">
+    const colorThumbsHTML = currentColorVariants.map((cv, idx) => {
+      const safeCvImg = safeUrl(cv.img || currentProduct.img);
+      return `
+      <div class="colour-thumb-item ${idx === 0 ? 'active' : ''}" onclick="selectProductColour(${Number(idx)})" title="${escapeHtml(cv.color)}">
         <div class="colour-thumb-img-wrap">
-          <img src="${cv.img || currentProduct.img}" alt="${escapeHtml(currentProduct.name)} - ${escapeHtml(cv.color)}">
+          <img src="${escapeHtml(safeCvImg)}" alt="${escapeHtml(currentProduct.name)} - ${escapeHtml(cv.color)}">
         </div>
         <span class="colour-thumb-name">${escapeHtml(cv.color)}</span>
       </div>
-    `).join("");
+    `;
+    }).join("");
 
     colorVariantsSectionHTML = `
       <div class="product-colours-section" id="product-colours-section">
@@ -475,7 +497,7 @@ function renderProductDetails() {
       <!-- Gallery Column -->
       <div class="product-gallery">
         <div class="gallery-main">
-          <img id="gallery-main-img" src="${initialImages[0] || currentProduct.img}" alt="${escapeHtml(currentProduct.name)} - Handcrafted Fine Jewellery">
+          <img id="gallery-main-img" src="${escapeHtml(safeUrl(initialImages[0] || currentProduct.img))}" alt="${escapeHtml(currentProduct.name)} - Handcrafted Fine Jewellery">
           <div class="gallery-badges">
             ${badgesHTML}
             ${stockBadge}
@@ -489,13 +511,13 @@ function renderProductDetails() {
 
       <!-- Info Column -->
       <div class="product-info-panel">
-        <span class="detail-tag">${currentProduct.category} &bull; ${info.sku}</span>
-        <h1 class="detail-title">${currentProduct.name}</h1>
+        <span class="detail-tag">${escapeHtml(currentProduct.category)} &bull; ${escapeHtml(info.sku)}</span>
+        <h1 class="detail-title">${escapeHtml(currentProduct.name)}</h1>
         
         <div class="detail-rating-row">
           <span class="stars">${renderStars(currentProduct.rating)}</span>
-          <span style="font-weight:600">${currentProduct.rating}</span>
-          <span style="color:var(--text-muted)">(${currentProduct.reviews} customer reviews)</span>
+          <span style="font-weight:600">${Number(currentProduct.rating || 0)}</span>
+          <span style="color:var(--text-muted)">(${Number(currentProduct.reviews || 0)} customer reviews)</span>
           <span class="detail-verified-badge">&#10003; Verified Piece</span>
         </div>
 
@@ -505,7 +527,7 @@ function renderProductDetails() {
           ${discountPct > 0 ? `<span class="detail-discount">${discountPct}% OFF</span>` : ''}
         </div>
 
-        <p class="detail-desc">${info.description}</p>
+        <p class="detail-desc">${escapeHtml(info.description)}</p>
 
         <!-- Quantity -->
         <div class="detail-qty-group">
@@ -549,6 +571,11 @@ function renderProductDetails() {
     </div>
   `;
 
+  // Bind gallery thumb click handlers cleanly (without inline JS interpolation)
+  mount.querySelectorAll(".js-gallery-thumb").forEach(el => {
+    el.addEventListener("click", () => switchGalleryImage(el, el.dataset.img));
+  });
+
   // Render Reviews
   const reviewsEl = document.getElementById("product-reviews-grid");
   if (reviewsEl) {
@@ -581,14 +608,17 @@ function renderProductDetails() {
   }
 }
 
-function escapeHtml(str) {
-  if (!str) return "";
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+if (typeof escapeHtml === "undefined") {
+  window.escapeHtml = function(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;")
+      .replace(/`/g, "&#96;");
+  };
 }
 
 let currentProductReviewRating = 5;
@@ -609,23 +639,23 @@ async function checkAndRenderProductReviewForm(product) {
   const container = document.getElementById("product-write-review-container");
   if (!container || !product) return;
 
-  // Session check
-  let custToken = null;
+  if (window.DazzleApi && window.DazzleApi.security && typeof window.DazzleApi.security.migrateLegacySessions === "function") {
+    await window.DazzleApi.security.migrateLegacySessions();
+  }
+
+  // Cookie session metadata check (no raw tokens stored in JS storage)
   let custUser = null;
   if (typeof getCustomerSessionData === "function") {
     const sess = getCustomerSessionData();
-    if (sess && sess.token) {
-      custToken = sess.token;
-      custUser = sess.user;
-    }
+    if (sess && sess.user) custUser = sess.user;
   }
-  if (!custToken && window.DazzleApi && window.DazzleApi.customer) {
-    custToken = window.DazzleApi.customer.getToken();
-    custUser = window.DazzleApi.customer.getUser();
+  if (!custUser && window.DazzleApi && window.DazzleApi.customer) {
+    const sess = window.DazzleApi.customer.getSession();
+    if (sess && sess.user) custUser = sess.user;
   }
 
   // Case 1: Not logged in
-  if (!custToken || !custUser) {
+  if (!custUser) {
     container.innerHTML = `
       <div class="write-review-form" style="text-align:center;padding:2.5rem 1.5rem;background:rgba(255,255,255,0.75);border:1px dashed var(--gold);border-radius:var(--radius-md);">
         <div style="width:52px;height:52px;border-radius:50%;background:rgba(212,175,124,0.18);color:var(--gold);display:flex;align-items:center;justify-content:center;margin:0 auto 1rem;font-size:1.35rem;">
@@ -641,7 +671,7 @@ async function checkAndRenderProductReviewForm(product) {
     return;
   }
 
-  // Case 2: Logged in, check authoritative backend eligibility
+  // Case 2: Logged in, check authoritative backend eligibility via HttpOnly cookie
   container.innerHTML = `
     <div style="text-align:center;padding:2rem;color:var(--text-muted);font-size:0.9rem;">
       <i class="fa fa-spinner fa-spin" style="margin-right:8px;color:var(--gold);"></i> Checking verified order records...
@@ -655,7 +685,7 @@ async function checkAndRenderProductReviewForm(product) {
     const res = await fetch(_eligUrl, {
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${custToken}`
+        "X-Auth-Mode": "cookie"
       },
       credentials: "include"
     });
@@ -678,7 +708,7 @@ async function checkAndRenderProductReviewForm(product) {
           <h3 style="font-family:'Playfair Display',serif;margin-bottom:0.35rem;font-size:1.35rem;">Write a Review</h3>
           <p style="font-size:0.88rem;color:var(--text-muted);margin-bottom:1.5rem;">Share your experience with <strong>${escapeHtml(product.name)}</strong>. Your review will be published immediately.</p>
 
-          <form id="product-review-form" onsubmit="handleProductReviewSubmit(event, '${escapeHtml(String(product.id))}', '${escapeHtml(product.name)}')">
+          <form id="product-review-form" data-prod-id="${escapeHtml(String(product.id))}" data-prod-name="${escapeHtml(product.name)}">
             <div class="form-group" style="margin-bottom:1.25rem;">
               <label class="form-label" style="font-weight:600;display:block;margin-bottom:0.4rem;">Your Rating</label>
               <div id="product-star-select" style="display:flex;gap:0.4rem;font-size:1.75rem;color:#D4AF7C;cursor:pointer;user-select:none;">
@@ -704,11 +734,15 @@ async function checkAndRenderProductReviewForm(product) {
           </form>
         </div>
       `;
+      const revForm = document.getElementById("product-review-form");
+      if (revForm) {
+        revForm.addEventListener("submit", (ev) => handleProductReviewSubmit(ev, revForm.dataset.prodId, revForm.dataset.prodName));
+      }
       setProductReviewRating(5);
     } else if (elig.reason === "already_reviewed" || elig.existing_review) {
       // Customer has already reviewed -> Provide viewing and direct editing capability
       const ex = elig.existing_review || {};
-      const exRating = ex.rating || 5;
+      const exRating = parseInt(ex.rating, 10) || 5;
       const exStars = '&#9733;'.repeat(exRating) + '&#9734;'.repeat(Math.max(0, 5 - exRating));
       const isApproved = ex.approved === true;
 
@@ -721,7 +755,7 @@ async function checkAndRenderProductReviewForm(product) {
               </div>
               <div>
                 <h4 style="font-family:'Playfair Display',serif;font-size:1.15rem;margin:0;color:var(--text-dark);">Your Review</h4>
-                <span style="font-size:0.78rem;color:var(--text-muted);">${ex.date || 'Submitted by you'}</span>
+                <span style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(ex.date || 'Submitted by you')}</span>
               </div>
             </div>
             <div>
@@ -751,7 +785,7 @@ async function checkAndRenderProductReviewForm(product) {
             <span style="font-size:0.75rem;background:#E8F5E9;color:#2E7D32;padding:3px 10px;border-radius:12px;font-weight:600;">Verified Buyer</span>
           </div>
 
-          <form id="product-review-edit-form" onsubmit="handleProductReviewUpdate(event, ${ex.id || 'null'}, '${escapeHtml(String(product.id))}')">
+          <form id="product-review-edit-form" data-review-id="${escapeHtml(String(ex.id || ''))}" data-prod-id="${escapeHtml(String(product.id))}">
             <div class="form-group" style="margin-bottom:1.25rem;">
               <label class="form-label" style="font-weight:600;display:block;margin-bottom:0.4rem;">Your Rating</label>
               <div id="product-star-select-edit" style="display:flex;gap:0.4rem;font-size:1.75rem;color:#D4AF7C;cursor:pointer;user-select:none;">
@@ -780,7 +814,15 @@ async function checkAndRenderProductReviewForm(product) {
           </form>
         </div>
       `;
-      setProductReviewEditRating(exRating);
+      const editForm = document.getElementById("product-review-edit-form");
+      if (editForm) {
+        editForm.addEventListener("submit", (ev) => {
+          if (typeof handleProductReviewUpdate === "function") {
+            handleProductReviewUpdate(ev, editForm.dataset.reviewId || null, editForm.dataset.prodId);
+          }
+        });
+      }
+      if (typeof setProductReviewEditRating === "function") setProductReviewEditRating(exRating);
     } else {
       // Ineligible: hasn't purchased this product
       container.innerHTML = `
@@ -818,16 +860,17 @@ async function handleProductReviewSubmit(e, productId, productName) {
     return;
   }
 
-  let custToken = null;
+  let custUser = null;
   if (typeof getCustomerSessionData === "function") {
     const sess = getCustomerSessionData();
-    if (sess && sess.token) custToken = sess.token;
+    if (sess && sess.user) custUser = sess.user;
   }
-  if (!custToken && window.DazzleApi && window.DazzleApi.customer) {
-    custToken = window.DazzleApi.customer.getToken();
+  if (!custUser && window.DazzleApi && window.DazzleApi.customer) {
+    const sess = window.DazzleApi.customer.getSession();
+    if (sess && sess.user) custUser = sess.user;
   }
 
-  if (!custToken) {
+  if (!custUser) {
     if (typeof showToast === "function") showToast("Please sign in to write a review.", "error");
     return;
   }
@@ -838,12 +881,17 @@ async function handleProductReviewSubmit(e, productId, productName) {
   }
 
   try {
+    const headers = {
+      "Content-Type": "application/json",
+      "X-Auth-Mode": "cookie"
+    };
+    if (window.DazzleApi && window.DazzleApi.security && window.DazzleApi.security.ensureCsrfToken) {
+      const csrfTok = await window.DazzleApi.security.ensureCsrfToken();
+      if (csrfTok) headers["X-CSRF-Token"] = csrfTok;
+    }
     const res = await fetch(`${API_BASE_URL}/api/reviews`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${custToken}`
-      },
+      headers,
       credentials: "include",
       body: JSON.stringify({
         product_id: productId,
