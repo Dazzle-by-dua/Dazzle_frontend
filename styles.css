@@ -644,6 +644,8 @@ footer{background:var(--black);color:rgba(255,255,255,.75);padding:5rem 0 2rem;}
   .offers-hero{padding:2.5rem 0;}
   .offers-hero-title{font-size:clamp(1.9rem,7.5vw,2.6rem);margin-bottom:0.5rem;}
   .offers-hero-sub{font-size:0.86rem;margin-bottom:1.25rem;}
+  .offers-hero .hero-btns{align-items:center;padding:0 1.25rem;}
+  .offers-hero .hero-btns .btn{width:100%;max-width:260px;}
   .countdown-timer{margin-bottom:1.25rem;gap:0.4rem;}
   .countdown-num{width:54px;height:54px;font-size:1.5rem;}
   .combo-header{padding:0.85rem 1rem;}
