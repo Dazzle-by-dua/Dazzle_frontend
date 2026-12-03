@@ -1689,16 +1689,24 @@ window.AdminApp = window.AdminApp || {
     // Items List
     const itemsList = document.getElementById("drawer-items-list");
     if (itemsList) {
-      itemsList.innerHTML = (o.items || []).map(it => `
-        <div style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem 0;border-bottom:1px solid var(--border-color)">
-          <img src="${this._esc(this.formatImgUrl(it.img || 'product_flower_necklace.jpg'))}" style="width:42px;height:42px;border-radius:4px;object-fit:cover" alt="${this._esc(it.name || '')}">
-          <div style="flex:1">
-            <div style="font-weight:600;font-size:0.85rem">${this._esc(it.name || '')}</div>
+      itemsList.innerHTML = (o.items || []).map(it => {
+        const isCombo = Boolean(it.isCombo || (Array.isArray(it.comboItems) && it.comboItems.length) || String(it.category || "").toLowerCase() === "combos");
+        const comboList = Array.isArray(it.comboItems) ? it.comboItems : [];
+        return `
+        <div style="display:flex;align-items:flex-start;gap:0.75rem;padding:0.75rem 0;border-bottom:1px solid var(--border-color)">
+          <img src="${this._esc(this.formatImgUrl(it.img || 'product_flower_necklace.jpg'))}" style="width:42px;height:42px;border-radius:4px;object-fit:cover;flex-shrink:0" alt="${this._esc(it.name || '')}">
+          <div style="flex:1;min-width:0">
+            <div style="font-weight:600;font-size:0.85rem;display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">
+              <span>${this._esc(it.name || '')}</span>
+              ${isCombo ? '<span class="sidebar-badge" style="font-size:0.62rem;padding:1px 6px">COMBO</span>' : ''}
+            </div>
             <div style="font-size:0.72rem;color:var(--text-muted)">Qty: ${Number(it.qty || 1)} ${it.variant ? '&bull; ' + this._esc(it.variant) : ''}</div>
+            ${comboList.length ? `<div style="font-size:0.7rem;color:var(--text-muted);margin-top:2px">Includes: ${comboList.map(ci => this._esc(ci)).join(' · ')}</div>` : ''}
           </div>
-          <div style="font-weight:700;font-size:0.85rem">₹${Number((it.price || 0) * (it.qty || 1)).toLocaleString()}</div>
+          <div style="font-weight:700;font-size:0.85rem;white-space:nowrap">₹${Number((it.price || 0) * (it.qty || 1)).toLocaleString()}</div>
         </div>
-      `).join("");
+      `;
+      }).join("");
     }
 
     document.getElementById("drawer-subtotal").textContent = `₹${Number(o.total || 0).toLocaleString()}`;
@@ -1917,32 +1925,46 @@ window.AdminApp = window.AdminApp || {
     if (combosGrid) {
       combosGrid.innerHTML = (offers.combos || []).map(cb => {
         const safeComboId = this._esc(cb.id || '');
+        const encodedComboId = encodeURIComponent(cb.id || '');
+        const inStock = cb.inStock !== false;
+        const primaryImg = (Array.isArray(cb.images) && cb.images[0]) ? cb.images[0] : (cb.img || "product_flower_necklace.jpg");
+        const imgsArr = (Array.isArray(cb.images) && cb.images.length) ? cb.images : [primaryImg];
         return `
         <div class="card" style="display:flex;flex-direction:column;justify-content:space-between">
           <div>
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem">
-              <h3 style="font-family:'Playfair Display',serif;font-size:1.15rem;font-weight:700">${this._esc(cb.name || '')}</h3>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.5rem">
+              <h3 style="font-family:'Playfair Display',serif;font-size:1.15rem;font-weight:700;margin:0">${this._esc(cb.name || '')}</h3>
               <span class="sidebar-badge">${this._esc(cb.discount || 'Special')}</span>
             </div>
-            <div style="display:flex;gap:0.4rem;margin-bottom:1rem">
-              ${(cb.images || []).map(img => `<img src="${this._esc(this.formatImgUrl(img))}" style="width:48px;height:48px;border-radius:4px;object-fit:cover;border:1px solid var(--border-color)" alt="item">`).join("")}
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.75rem;font-size:0.72rem;color:var(--text-muted)">
+              <span>ID: <code>${safeComboId}</code></span>
+              <span class="badge" style="font-size:0.68rem;padding:2px 8px;border-radius:12px;background:${inStock ? '#E8F5E9' : '#FDE8E8'};color:${inStock ? '#2E7D32' : '#9B1C1C'}">
+                ${inStock ? 'In Stock' : 'Out of Stock'}
+              </span>
             </div>
-            <ul style="font-size:0.78rem;color:var(--text-muted);padding-left:1.2rem;margin-bottom:1rem">
+            <div style="display:flex;gap:0.4rem;margin-bottom:0.85rem;flex-wrap:wrap">
+              ${imgsArr.map(img => `<img src="${this._esc(this.formatImgUrl(img))}" style="width:48px;height:48px;border-radius:4px;object-fit:cover;border:1px solid var(--border-color)" alt="item">`).join("")}
+            </div>
+            ${cb.description ? `<p style="font-size:0.76rem;color:var(--text-muted);margin-bottom:0.65rem;line-height:1.4">${this._esc(cb.description)}</p>` : ''}
+            <ul style="font-size:0.78rem;color:var(--text-muted);padding-left:1.2rem;margin-bottom:0.9rem">
               ${(cb.items || []).map(it => `<li>${this._esc(it)}</li>`).join("")}
             </ul>
             <div style="display:flex;align-items:baseline;gap:0.5rem">
               <span style="font-size:1.1rem;font-weight:700">₹${Number(cb.price || 0).toLocaleString()}</span>
-              <span style="font-size:0.8rem;color:var(--text-muted);text-decoration:line-through">₹${Number(cb.oldPrice || 0).toLocaleString()}</span>
+              ${Number(cb.oldPrice || 0) > Number(cb.price || 0) ? `<span style="font-size:0.8rem;color:var(--text-muted);text-decoration:line-through">₹${Number(cb.oldPrice || 0).toLocaleString()}</span>` : ''}
             </div>
           </div>
-          <div style="display:flex;gap:0.5rem;margin-top:1.25rem;border-top:1px solid var(--border-color);padding-top:0.85rem">
+          <div style="display:flex;gap:0.45rem;margin-top:1.1rem;border-top:1px solid var(--border-color);padding-top:0.85rem;flex-wrap:wrap">
             <button type="button" class="btn btn-outline btn-sm js-combo-edit" data-combo-id="${safeComboId}" style="flex:1"><i class="fa fa-pen"></i> Edit</button>
+            <button type="button" class="btn btn-outline btn-sm js-combo-stock" data-combo-id="${safeComboId}" data-instock="${inStock ? '1' : '0'}" title="${inStock ? 'Mark Out of Stock' : 'Mark In Stock'}">${inStock ? 'Mark OOS' : 'Restock'}</button>
+            <a href="../product-details.html?id=${encodedComboId}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm" title="View in Store"><i class="fa fa-external-link-alt"></i></a>
             <button type="button" class="btn btn-danger btn-sm js-combo-del" data-combo-id="${safeComboId}"><i class="fa fa-trash"></i></button>
           </div>
         </div>
       `;
       }).join("");
       combosGrid.querySelectorAll(".js-combo-edit").forEach(b => b.addEventListener("click", () => this.openEditComboModal(b.dataset.comboId)));
+      combosGrid.querySelectorAll(".js-combo-stock").forEach(b => b.addEventListener("click", () => this.toggleComboStockPrompt(b.dataset.comboId, b.dataset.instock !== "1")));
       combosGrid.querySelectorAll(".js-combo-del").forEach(b => b.addEventListener("click", () => this.deleteComboPrompt(b.dataset.comboId)));
     }
   },
@@ -2014,18 +2036,59 @@ window.AdminApp = window.AdminApp || {
     }
   },
 
+  populateComboProductPicker() {
+    const picker = document.getElementById("combo-product-picker");
+    if (!picker) return;
+    const prods = DazzleStore.getProducts() || [];
+    picker.innerHTML = `<option value="">Quick-add existing product...</option>` + prods.map(p =>
+      `<option value="${this._esc(p.id)}">${this._esc(p.name)} (₹${Number(p.price || 0).toLocaleString()})</option>`
+    ).join("");
+  },
+
+  addSelectedProductToCombo() {
+    const picker = document.getElementById("combo-product-picker");
+    if (!picker || !picker.value) return;
+    const prod = DazzleStore.getProductById(picker.value);
+    if (!prod) return;
+
+    const itemsInput = document.getElementById("combo-items");
+    const existing = itemsInput.value.split(",").map(s => s.trim()).filter(Boolean);
+    if (!existing.some(n => n.toLowerCase() === String(prod.name || "").trim().toLowerCase())) {
+      existing.push(prod.name);
+      itemsInput.value = existing.join(", ");
+    }
+
+    if (!Array.isArray(this.currentComboGallery)) this.currentComboGallery = [];
+    if (prod.img && !this.currentComboGallery.includes(prod.img)) {
+      this.currentComboGallery.push(prod.img);
+      this.renderComboGallery();
+    }
+
+    const oldPriceInput = document.getElementById("combo-oldprice");
+    if (oldPriceInput) {
+      const currentOld = parseInt(oldPriceInput.value, 10) || 0;
+      oldPriceInput.value = currentOld + (Number(prod.price) || 0);
+    }
+    picker.value = "";
+  },
+
   openAddComboModal() {
     this.editingComboId = null;
     document.getElementById("modal-combo-title").textContent = "Add Jewellery Combo";
     document.getElementById("combo-form").reset();
+    const instockEl = document.getElementById("combo-instock");
+    if (instockEl) instockEl.checked = true;
+    const descEl = document.getElementById("combo-description");
+    if (descEl) descEl.value = "";
     this.currentComboGallery = ["product_flower_necklace.jpg", "product_pearl_earrings.jpg"];
+    this.populateComboProductPicker();
     this.renderComboGallery();
     document.getElementById("modal-combo").classList.add("open");
   },
 
   openEditComboModal(id) {
     const offers = DazzleStore.getOffers();
-    const cb = (offers.combos || []).find(x => x.id === id);
+    const cb = (offers.combos || []).find(x => String(x.id) === String(id));
     if (!cb) return;
     this.editingComboId = id;
     document.getElementById("modal-combo-title").textContent = `Edit Combo: ${cb.name}`;
@@ -2034,7 +2097,12 @@ window.AdminApp = window.AdminApp || {
     document.getElementById("combo-price").value = cb.price || 0;
     document.getElementById("combo-oldprice").value = cb.oldPrice || 0;
     document.getElementById("combo-items").value = (cb.items || []).join(", ");
+    const descEl = document.getElementById("combo-description");
+    if (descEl) descEl.value = cb.description || "";
+    const instockEl = document.getElementById("combo-instock");
+    if (instockEl) instockEl.checked = cb.inStock !== false;
     this.currentComboGallery = Array.isArray(cb.images) ? [...cb.images] : [];
+    this.populateComboProductPicker();
     this.renderComboGallery();
     document.getElementById("modal-combo").classList.add("open");
   },
@@ -2042,21 +2110,48 @@ window.AdminApp = window.AdminApp || {
   async saveComboForm(e) {
     e.preventDefault();
     const name = document.getElementById("combo-name").value.trim();
-    const discount = document.getElementById("combo-discount").value.trim();
+    let discount = document.getElementById("combo-discount").value.trim();
     const price = parseInt(document.getElementById("combo-price").value, 10) || 0;
     const oldPrice = parseInt(document.getElementById("combo-oldprice").value, 10) || 0;
     const itemsRaw = document.getElementById("combo-items").value.trim();
     const items = itemsRaw ? itemsRaw.split(",").map(i => i.trim()).filter(Boolean) : [];
+    const description = (document.getElementById("combo-description")?.value || "").trim();
+    const inStock = document.getElementById("combo-instock") ? document.getElementById("combo-instock").checked : true;
     const images = (this.currentComboGallery && this.currentComboGallery.length) ? this.currentComboGallery : ["product_flower_necklace.jpg"];
 
-    const payload = { name, discount, price, oldPrice, items, images };
+    if (!discount && oldPrice > price && oldPrice > 0) {
+      discount = `${Math.round(((oldPrice - price) / oldPrice) * 100)}% OFF`;
+    }
+
+    const prods = DazzleStore.getProducts() || [];
+    const itemIds = items.map(itName => {
+      const m = prods.find(p => String(p.name || "").trim().toLowerCase() === itName.toLowerCase());
+      return m ? m.id : null;
+    }).filter(v => v !== null);
+
+    const payload = {
+      name,
+      discount,
+      price,
+      oldPrice,
+      items,
+      itemIds,
+      images,
+      img: images[0],
+      category: "combos",
+      description,
+      inStock,
+      badges: ["combo", "offer"]
+    };
 
     try {
       if (this.editingComboId) {
         await DazzleStore.updateCombo(this.editingComboId, payload);
         this.showToast(`✦ Combo "${name}" updated in MongoDB.`);
       } else {
-        payload.id = `cb-${Date.now().toString().slice(-4)}`;
+        const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 14) || "set";
+        const rand = Math.random().toString(36).slice(2, 6);
+        payload.id = `cb-${slug}-${rand}`;
         await DazzleStore.addCombo(payload);
         this.showToast(`✦ Combo "${name}" created in MongoDB.`);
       }
@@ -2065,6 +2160,16 @@ window.AdminApp = window.AdminApp || {
     } catch (err) {
       console.error("Save combo error:", err);
       this.showToast(`Failed to save combo: ${err.message || err}`, "error");
+    }
+  },
+
+  async toggleComboStockPrompt(id, nextState) {
+    try {
+      await DazzleStore.toggleComboStock(id, nextState);
+      this.showToast(`✦ Combo marked as ${nextState ? "In Stock" : "Out of Stock"}.`);
+      this.renderOffers();
+    } catch (err) {
+      this.showToast(`Failed to update combo stock: ${err.message || err}`, "error");
     }
   },
 

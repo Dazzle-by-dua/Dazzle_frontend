@@ -275,7 +275,14 @@ const DEFAULT_OFFERS = {
       discount: "30% OFF",
       price: 10990,
       oldPrice: 14970,
+      img: "product_flower_necklace.jpg",
+      category: "combos",
+      sku: "DZ-CB-001",
+      inStock: true,
+      badges: ["combo", "offer"],
+      description: "A curated bridal-ready trio pairing the signature Flower Pendant Necklace, Pearl Drop Earrings, and Delicate Chain Bracelet in warm 18K champagne gold.",
       items: ["Flower Pendant Necklace", "Pearl Drop Earrings", "Delicate Chain Bracelet"],
+      itemIds: [1, 2, 3],
       images: ["product_flower_necklace.jpg", "product_pearl_earrings.jpg", "product_bracelet.jpg"]
     },
     {
@@ -284,7 +291,14 @@ const DEFAULT_OFFERS = {
       discount: "20% OFF",
       price: 8540,
       oldPrice: 10680,
+      img: "product_ring.jpg",
+      category: "combos",
+      sku: "DZ-CB-002",
+      inStock: true,
+      badges: ["combo", "offer"],
+      description: "Effortless daily elegance combining the Minimal Diamond Ring with the Delicate Chain Bracelet for understated everyday layering.",
       items: ["Minimal Diamond Ring", "Delicate Chain Bracelet"],
+      itemIds: [4, 3],
       images: ["product_ring.jpg", "product_bracelet.jpg"]
     },
     {
@@ -293,7 +307,14 @@ const DEFAULT_OFFERS = {
       discount: "25% OFF",
       price: 6740,
       oldPrice: 8980,
+      img: "product_pearl_earrings.jpg",
+      category: "combos",
+      sku: "DZ-CB-003",
+      inStock: true,
+      badges: ["combo", "offer"],
+      description: "A thoughtful luxury gifting set featuring Pearl Drop Earrings and the Minimal Diamond Ring, presented with our signature gift box and keepsake card.",
       items: ["Pearl Drop Earrings", "Minimal Diamond Ring", "Premium Gift Box & Card"],
+      itemIds: [2, 4],
       images: ["product_pearl_earrings.jpg", "product_ring.jpg"]
     }
   ]
@@ -617,6 +638,10 @@ window.DazzleStore = window.DazzleStore || {
       if (ords.status === "fulfilled" && Array.isArray(ords.value)) {
         this._set(this.KEYS.ORDERS, ords.value);
       }
+      if (typeof window !== "undefined") {
+        window._dazzleSyncDone = true;
+      }
+      this.refreshCartItemsFromCatalog();
       return true;
     } catch (err) {
       console.warn("DazzleStore background sync error:", err);
@@ -666,8 +691,173 @@ window.DazzleStore = window.DazzleStore || {
     this._set(this.KEYS.PRODUCTS, arr);
   },
   getProductById(id) {
+    if (id === null || id === undefined || id === "") return undefined;
+    const raw = String(id).trim();
     const prods = this.getProducts();
-    return prods.find(p => p.id === parseInt(id, 10) || String(p.id) === String(id));
+    const isNumeric = /^\d+$/.test(raw);
+    return prods.find(p => String(p.id) === raw || (isNumeric && Number(p.id) === Number(raw)));
+  },
+  _findMatchingProductForComboItem(itemName, preferredId = null) {
+    const prods = this.getProducts();
+    if (preferredId !== null && preferredId !== undefined && preferredId !== "") {
+      const byId = this.getProductById(preferredId);
+      if (byId) return byId;
+    }
+    const norm = String(itemName || "").trim().toLowerCase();
+    if (!norm) return null;
+    return prods.find(p => String(p.name || "").trim().toLowerCase() === norm)
+      || prods.find(p => {
+        const pn = String(p.name || "").trim().toLowerCase();
+        return pn && (pn.includes(norm) || norm.includes(pn));
+      })
+      || null;
+  },
+  resolveComboComponents(cb) {
+    if (!cb || typeof cb !== "object") return [];
+    const itemsList = Array.isArray(cb.items) ? cb.items : [];
+    const rawImages = Array.isArray(cb.images) ? cb.images : [];
+    const rawItemIds = Array.isArray(cb.itemIds) ? cb.itemIds : [];
+    return itemsList.map((itemName, idx) => {
+      const matched = this._findMatchingProductForComboItem(itemName, rawItemIds[idx]);
+      const rawSlotImg = typeof rawImages[idx] === "string" ? rawImages[idx].trim() : "";
+      const isRemoteSlot = /^https?:\/\//i.test(rawSlotImg);
+      let resolvedImg = "";
+      if (isRemoteSlot) {
+        resolvedImg = sanitizeUrl(rawSlotImg, "");
+      } else if (matched) {
+        const matchedCloud = (typeof matched.img === "string" && /^https?:\/\//i.test(matched.img.trim()))
+          ? matched.img.trim()
+          : ((Array.isArray(matched.images) ? matched.images.find(im => typeof im === "string" && /^https?:\/\//i.test(im.trim())) : "") || "");
+        resolvedImg = sanitizeUrl(matchedCloud || rawSlotImg || matched.img || "", "product_flower_necklace.jpg");
+      } else if (rawSlotImg) {
+        resolvedImg = sanitizeUrl(rawSlotImg, "product_flower_necklace.jpg");
+      }
+      const isGiftPackaging = !matched && !resolvedImg && /gift|box|card|pouch|packaging/i.test(String(itemName || ""));
+      return {
+        name: String(itemName || "").trim() || (matched ? matched.name : "Jewellery Piece"),
+        img: resolvedImg || (isGiftPackaging ? "" : "product_flower_necklace.jpg"),
+        product: matched || null,
+        productId: matched ? matched.id : null,
+        isGiftPackaging
+      };
+    });
+  },
+  normalizeComboAsProduct(cb) {
+    if (!cb || typeof cb !== "object") return null;
+    const comboId = String(cb.id || "").trim();
+    if (!comboId) return null;
+    const components = this.resolveComboComponents(cb);
+    const componentOutOfStock = components.some(c =>
+      c.product && (c.product.inStock === false || (typeof c.product.stock === "number" && c.product.stock <= 0))
+    );
+    const comboInStock = cb.inStock !== false && !(typeof cb.stock === "number" && cb.stock <= 0) && !componentOutOfStock;
+    const sellingPrice = Number(cb.price) || 0;
+    const oldPrice = Number(cb.oldPrice) || 0;
+    let discountLabel = cb.discount ? String(cb.discount).trim() : "";
+    if (!discountLabel && oldPrice > sellingPrice && oldPrice > 0) {
+      const pct = Math.round(((oldPrice - sellingPrice) / oldPrice) * 100);
+      if (pct > 0) discountLabel = `${pct}% OFF`;
+    }
+    const gallery = [];
+    const addUniqueImg = (u) => {
+      const safe = sanitizeUrl(u, "");
+      if (safe && !gallery.includes(safe)) gallery.push(safe);
+    };
+    if (cb.img && /^https?:\/\//i.test(String(cb.img).trim())) {
+      addUniqueImg(cb.img);
+    }
+    components.forEach(c => { if (c.img) addUniqueImg(c.img); });
+    (Array.isArray(cb.images) ? cb.images : []).forEach((im, idx) => {
+      if ((typeof im === "string" && /^https?:\/\//i.test(im.trim())) || idx >= components.length) {
+        addUniqueImg(im);
+      }
+    });
+    if (cb.img) addUniqueImg(cb.img);
+    if (gallery.length === 0) {
+      (Array.isArray(cb.images) ? cb.images : []).forEach(addUniqueImg);
+    }
+    const mainImg = gallery[0] || sanitizeUrl(cb.img, "product_flower_necklace.jpg") || "product_flower_necklace.jpg";
+    const itemsList = Array.isArray(cb.items) ? cb.items.filter(Boolean) : [];
+    const desc = (cb.description && String(cb.description).trim())
+      ? String(cb.description).trim()
+      : `Curated luxury jewellery combo set including ${itemsList.join(", ")}. Individually packed in Dazzle by Dua's signature box.`;
+    return {
+      ...cb,
+      id: comboId,
+      isCombo: true,
+      category: cb.category || "combos",
+      sku: cb.sku || `DZ-CB-${comboId.toUpperCase()}`,
+      name: cb.name || "Jewellery Combo",
+      price: sellingPrice,
+      oldPrice,
+      discount: discountLabel,
+      img: mainImg,
+      images: gallery.length ? gallery : [mainImg],
+      items: itemsList,
+      comboItems: itemsList,
+      components,
+      itemIds: components.map(c => c.productId).filter(id => id !== null && id !== undefined),
+      inStock: comboInStock,
+      stock: typeof cb.stock === "number" ? cb.stock : undefined,
+      badges: Array.isArray(cb.badges) && cb.badges.length ? cb.badges : ["combo", "offer"],
+      description: desc,
+      rating: Number(cb.rating) || 5,
+      reviews: Number(cb.reviews) || 0,
+      variants: Array.isArray(cb.variants) ? cb.variants : []
+    };
+  },
+  getCombos() {
+    const offs = this.getOffers();
+    const list = (offs && Array.isArray(offs.combos)) ? offs.combos : [];
+    return list.map(cb => this.normalizeComboAsProduct(cb)).filter(Boolean);
+  },
+  getComboById(id) {
+    if (id === null || id === undefined || id === "") return undefined;
+    const raw = String(id).trim();
+    const offs = this.getOffers();
+    const list = (offs && Array.isArray(offs.combos)) ? offs.combos : [];
+    const found = list.find(c => String(c.id).trim() === raw);
+    return found ? this.normalizeComboAsProduct(found) : undefined;
+  },
+  getCatalogItemById(id) {
+    return this.getProductById(id) || this.getComboById(id);
+  },
+  refreshCartItemsFromCatalog() {
+    if (typeof state === "undefined" || !Array.isArray(state.cart) || state.cart.length === 0) return false;
+    let changed = false;
+    state.cart = state.cart.map(item => {
+      const catalogItem = this.getCatalogItemById(item.id);
+      if (!catalogItem) return item;
+      const updated = {
+        ...item,
+        id: catalogItem.id,
+        name: catalogItem.name,
+        price: Number(catalogItem.price) || item.price,
+        oldPrice: Number(catalogItem.oldPrice) || 0,
+        discount: catalogItem.discount || item.discount || "",
+        category: catalogItem.category || item.category,
+        inStock: catalogItem.inStock !== false,
+        isCombo: Boolean(catalogItem.isCombo),
+        comboItems: catalogItem.isCombo ? (catalogItem.comboItems || catalogItem.items || []) : undefined,
+        itemIds: catalogItem.isCombo && Array.isArray(catalogItem.itemIds) ? catalogItem.itemIds : undefined,
+        img: (!item.variant && catalogItem.img) ? catalogItem.img : (item.img || catalogItem.img)
+      };
+      if (
+        updated.price !== item.price ||
+        updated.name !== item.name ||
+        updated.inStock !== item.inStock ||
+        updated.isCombo !== item.isCombo ||
+        updated.img !== item.img
+      ) {
+        changed = true;
+      }
+      return updated;
+    });
+    if (changed && typeof saveState === "function") {
+      saveState();
+      if (typeof updateNavBadges === "function") updateNavBadges();
+    }
+    return changed;
   },
   async addProduct(product) {
     const res = await this._api('/api/products', 'POST', product);
@@ -942,23 +1132,31 @@ window.DazzleStore = window.DazzleStore || {
   async addCombo(combo) {
     const res = await this._api('/api/offers/combos', 'POST', combo);
     try {
-      const live = await fetch(`${API_BASE_URL}/api/offers`).then(r => r.ok ? r.json() : null);
+      const live = await fetch(`${API_BASE_URL}/api/offers`, { cache: "no-store" }).then(r => r.ok ? r.json() : null);
       if (live) this.saveOffers(live);
     } catch (e) {}
     return res;
   },
   async updateCombo(id, updates) {
-    const res = await this._api(`/api/offers/combos/${id}`, 'PUT', updates);
+    const res = await this._api(`/api/offers/combos/${encodeURIComponent(id)}`, 'PUT', updates);
     try {
-      const live = await fetch(`${API_BASE_URL}/api/offers`).then(r => r.ok ? r.json() : null);
+      const live = await fetch(`${API_BASE_URL}/api/offers`, { cache: "no-store" }).then(r => r.ok ? r.json() : null);
+      if (live) this.saveOffers(live);
+    } catch (e) {}
+    return res;
+  },
+  async toggleComboStock(id, inStock) {
+    const res = await this._api(`/api/offers/combos/${encodeURIComponent(id)}/stock`, 'PATCH', { inStock: Boolean(inStock) });
+    try {
+      const live = await fetch(`${API_BASE_URL}/api/offers`, { cache: "no-store" }).then(r => r.ok ? r.json() : null);
       if (live) this.saveOffers(live);
     } catch (e) {}
     return res;
   },
   async deleteCombo(id) {
-    await this._api(`/api/offers/combos/${id}`, 'DELETE');
+    await this._api(`/api/offers/combos/${encodeURIComponent(id)}`, 'DELETE');
     try {
-      const live = await fetch(`${API_BASE_URL}/api/offers`).then(r => r.ok ? r.json() : null);
+      const live = await fetch(`${API_BASE_URL}/api/offers`, { cache: "no-store" }).then(r => r.ok ? r.json() : null);
       if (live) this.saveOffers(live);
     } catch (e) {}
     return true;
@@ -1223,17 +1421,48 @@ function saveState() {
 
 // ---- Cart Operations ----
 function addToCart(productId, qty = 1, variant = null, img = null) {
-  const p = DazzleStore.getProductById(productId) || (window.PRODUCTS || []).find(x => x.id === productId);
-  if (!p) return;
-  const num = parseInt(qty, 10) || 1;
+  const p = DazzleStore.getCatalogItemById(productId) || (window.PRODUCTS || []).find(x => String(x.id) === String(productId));
+  if (!p) {
+    showToast("Could not find this jewellery item.");
+    return false;
+  }
+  if (p.inStock === false) {
+    showToast("Sorry, " + (p.name || "this item") + " is currently out of stock.");
+    return false;
+  }
+  const num = Math.max(1, Math.min(99, parseInt(qty, 10) || 1));
   const variantKey = (variant && String(variant).trim().length > 0) ? String(variant).trim() : null;
   const itemImg = (img && String(img).trim().length > 0) ? String(img).trim() : (p.img || "product_flower_necklace.jpg");
-  const existing = state.cart.find(x => x.id === p.id && (x.variant || null) === variantKey);
+  const existing = state.cart.find(x => String(x.id) === String(p.id) && (x.variant || null) === variantKey);
   if (existing) {
-    existing.qty = (existing.qty || 1) + num;
+    existing.qty = Math.min(99, (existing.qty || 1) + num);
+    existing.price = Number(p.price) || existing.price;
+    existing.oldPrice = Number(p.oldPrice) || 0;
+    existing.discount = p.discount || existing.discount || "";
+    existing.name = p.name || existing.name;
+    existing.isCombo = Boolean(p.isCombo);
+    if (p.isCombo) {
+      existing.comboItems = p.comboItems || p.items || existing.comboItems || [];
+      existing.itemIds = Array.isArray(p.itemIds) ? p.itemIds : existing.itemIds;
+    }
     if (itemImg && itemImg !== p.img) existing.img = itemImg;
   } else {
-    state.cart.push({ ...p, qty: num, variant: variantKey, img: itemImg });
+    state.cart.push({
+      id: p.id,
+      name: p.name,
+      category: p.category || (p.isCombo ? "combos" : "jewellery"),
+      sku: p.sku || "",
+      price: Number(p.price) || 0,
+      oldPrice: Number(p.oldPrice) || 0,
+      discount: p.discount || "",
+      img: itemImg,
+      qty: num,
+      variant: variantKey,
+      inStock: p.inStock !== false,
+      isCombo: Boolean(p.isCombo),
+      comboItems: p.isCombo ? (p.comboItems || p.items || []) : undefined,
+      itemIds: p.isCombo && Array.isArray(p.itemIds) ? p.itemIds : undefined
+    });
   }
   saveState();
   updateNavBadges();
@@ -1242,17 +1471,20 @@ function addToCart(productId, qty = 1, variant = null, img = null) {
   if (typeof window.ga4AddToCart === "function") {
     try { window.ga4AddToCart(p, num); } catch (e) {}
   }
+  return true;
 }
 
 function buyNow(productId, qty = 1, variant = null, img = null) {
-  addToCart(productId, qty, variant, img);
-  window.location.href = "checkout.html";
+  const ok = addToCart(productId, qty, variant, img);
+  if (ok !== false) {
+    window.location.href = "checkout.html";
+  }
 }
 
 function updateCartQty(productId, delta, variant = null) {
   const variantKey = (variant && String(variant).trim().length > 0) ? String(variant).trim() : null;
   const item = state.cart.find(x => {
-    if (x.id !== productId) return false;
+    if (String(x.id) !== String(productId)) return false;
     if (variantKey !== null) return (x.variant || null) === variantKey;
     return true;
   });
@@ -1268,7 +1500,7 @@ function updateCartQty(productId, delta, variant = null) {
 }
 
 function getCartSubtotal() {
-  return state.cart.reduce((sum, item) => sum + (item.price * (item.qty || 1)), 0);
+  return state.cart.reduce((sum, item) => sum + ((Number(item.price) || 0) * (item.qty || 1)), 0);
 }
 
 function clearCart() {
@@ -1280,14 +1512,14 @@ function clearCart() {
 function removeFromCart(productId, variant = null) {
   const variantKey = (variant && String(variant).trim().length > 0) ? String(variant).trim() : null;
   const p = state.cart.find(x => {
-    if (x.id !== productId) return false;
+    if (String(x.id) !== String(productId)) return false;
     if (variantKey !== null) return (x.variant || null) === variantKey;
     return true;
   });
   if (variantKey !== null) {
-    state.cart = state.cart.filter(x => !(x.id === productId && (x.variant || null) === variantKey));
+    state.cart = state.cart.filter(x => !(String(x.id) === String(productId) && (x.variant || null) === variantKey));
   } else {
-    state.cart = state.cart.filter(x => x.id !== productId);
+    state.cart = state.cart.filter(x => String(x.id) !== String(productId));
   }
   saveState();
   updateNavBadges();
@@ -1302,9 +1534,9 @@ function removeFromCart(productId, variant = null) {
 
 // ---- Wishlist Operations ----
 function toggleWishlist(productId) {
-  const p = DazzleStore.getProductById(productId) || (window.PRODUCTS || []).find(x => x.id === productId);
+  const p = DazzleStore.getCatalogItemById(productId) || (window.PRODUCTS || []).find(x => String(x.id) === String(productId));
   if (!p) return false;
-  const idx = state.wishlist.findIndex(x => x.id === p.id);
+  const idx = state.wishlist.findIndex(x => String(x.id) === String(p.id));
   if (idx >= 0) {
     state.wishlist.splice(idx, 1);
     showToast("♡ Removed from wishlist");
@@ -1321,7 +1553,7 @@ function toggleWishlist(productId) {
 }
 
 function isInWishlist(productId) {
-  return state.wishlist.some(x => x.id === productId);
+  return state.wishlist.some(x => String(x.id) === String(productId));
 }
 
 // ---- Nav Badges ----
@@ -1373,9 +1605,10 @@ function renderStars(rating) {
 
 // ---- Product Card HTML ----
 function productCardHTML(p) {
-  const safeNumId = parseInt(p.id, 10) || 0;
-  const encodedId = encodeURIComponent(p.id ?? "");
-  const inWish = isInWishlist(p.id);
+  const rawId = String(p.id ?? "");
+  const attrId = escapeHtml(rawId);
+  const encodedId = encodeURIComponent(rawId);
+  const inWish = isInWishlist(rawId);
   const badgesHTML = (Array.isArray(p.badges) ? p.badges : []).map(b => {
     const safeBadgeSlug = String(b || "").replace(/[^a-zA-Z0-9_-]/g, "").toLowerCase();
     return `<span class="badge badge-${escapeHtml(safeBadgeSlug)}">${escapeHtml(b)}</span>`;
@@ -1386,7 +1619,9 @@ function productCardHTML(p) {
   const actualPrice = parseFloat(p.oldPrice) || 0;
   const sellingPrice = parseFloat(p.price) || 0;
   let discountTagHTML = "";
-  if (actualPrice > sellingPrice && actualPrice > 0) {
+  if (p.isCombo && p.discount) {
+    discountTagHTML = `<span class="product-discount-tag">${escapeHtml(p.discount)}</span>`;
+  } else if (actualPrice > sellingPrice && actualPrice > 0) {
     const discountPercent = Math.round(((actualPrice - sellingPrice) / actualPrice) * 100);
     if (discountPercent > 0) {
       discountTagHTML = `<span class="product-discount-tag">${discountPercent}% OFF</span>`;
@@ -1408,12 +1643,12 @@ function productCardHTML(p) {
   const safeName = escapeHtml(p.name || "");
 
   return `
-  <div class="product-card" data-id="${escapeHtml(p.id)}" onclick="handleCardClick(event, ${safeNumId})" style="cursor:pointer">
+  <div class="product-card" data-id="${attrId}" onclick="handleCardClick(event, this.dataset.id)" style="cursor:pointer">
     <div class="product-img-wrap">
       <img src="${escapeHtml(safeImg)}" alt="${safeName}" loading="lazy">
       <div class="product-badges">${badgesHTML}${outOfStock}</div>
       <div class="product-img-actions">
-        <button type="button" class="btn-icon wish-toggle${inWish ? " active" : ""}" onclick="event.stopPropagation();handleWishToggle(this, ${safeNumId})" title="Wishlist">♥</button>
+        <button type="button" class="btn-icon wish-toggle${inWish ? " active" : ""}" data-id="${attrId}" onclick="event.stopPropagation();handleWishToggle(this, this.dataset.id)" title="Wishlist">♥</button>
       </div>
       ${discountTagHTML}
     </div>
@@ -1425,18 +1660,19 @@ function productCardHTML(p) {
       </div>
       <div class="product-price-wrap">
         <span class="product-price">₹${Number(p.price || 0).toLocaleString()}</span>
-        <span class="product-price-old">₹${Number(p.oldPrice || 0).toLocaleString()}</span>
+        ${actualPrice > sellingPrice ? `<span class="product-price-old">₹${Number(p.oldPrice || 0).toLocaleString()}</span>` : ""}
       </div>
-      <button type="button" class="btn btn-dark btn-sm" onclick="event.stopPropagation();addToCart(${safeNumId})" ${!p.inStock ? "disabled style='opacity:.5;cursor:not-allowed'" : ""}>${!p.inStock ? "Out of Stock" : "Add to Cart"}</button>
+      <button type="button" class="btn btn-dark btn-sm" data-id="${attrId}" onclick="event.stopPropagation();addToCart(this.dataset.id)" ${!p.inStock ? "disabled style='opacity:.5;cursor:not-allowed'" : ""}>${!p.inStock ? "Out of Stock" : "Add to Cart"}</button>
     </div>
   </div>`;
 }
 
 function handleCardClick(event, id) {
-  if (event.target.closest("button") || event.target.closest(".wish-toggle") || event.target.closest(".btn") || event.target.closest(".btn-icon")) {
+  if (event.target.closest("button") || event.target.closest("a") || event.target.closest(".wish-toggle") || event.target.closest(".btn") || event.target.closest(".btn-icon")) {
     return;
   }
-  window.location.href = `product-details.html?id=${id}`;
+  if (!id) return;
+  window.location.href = `product-details.html?id=${encodeURIComponent(id)}`;
 }
 
 // ---- Review Card HTML ----
@@ -1601,23 +1837,36 @@ function renderOrdersPage() {
   }
 
   container.innerHTML = filtered.map(order => {
-    const itemsHTML = (order.items || []).map(item => `
+    const itemsHTML = (order.items || []).map(item => {
+      const itemIdStr = item && item.id != null ? String(item.id) : "";
+      const isComboItem = Boolean(item.isCombo || (Array.isArray(item.comboItems) && item.comboItems.length) || String(item.category || "").toLowerCase() === "combos");
+      const comboList = Array.isArray(item.comboItems) ? item.comboItems : [];
+      const itemHref = itemIdStr ? `product-details.html?id=${encodeURIComponent(itemIdStr)}` : "#";
+      const safeItemImg = escapeHtml(sanitizeUrl(item.img || 'product_flower_necklace.jpg', 'product_flower_necklace.jpg'));
+      const safeItemName = escapeHtml(item.name || 'Jewellery');
+      return `
       <div class="order-item">
-        <div class="order-item-img"><img src="${escapeHtml(sanitizeUrl(item.img || 'product_flower_necklace.jpg', 'product_flower_necklace.jpg'))}" alt="${escapeHtml(item.name || 'Jewellery')}"></div>
+        <a href="${itemHref}" class="order-item-img"><img src="${safeItemImg}" alt="${safeItemName}"></a>
         <div>
-          <div class="order-item-name">${escapeHtml(item.name || 'Jewellery')}</div>
+          <div class="order-item-name">
+            <a href="${itemHref}" style="color:inherit;text-decoration:none">${safeItemName}</a>
+            ${isComboItem ? '<span class="cart-combo-badge">Combo Set</span>' : ''}
+          </div>
           <div class="order-item-meta">Qty: ${Number(item.qty) || 1} ${item.variant ? '&nbsp;|&nbsp; ' + escapeHtml(item.variant) : ''}</div>
+          ${comboList.length ? `<div class="cart-combo-includes">Includes: ${comboList.map(ci => escapeHtml(ci)).join(" · ")}</div>` : ''}
         </div>
         <div class="order-item-price">₹${Number((item.price || 0) * (item.qty || 1)).toLocaleString()}</div>
       </div>
-    `).join("");
+    `;
+    }).join("");
 
     const safeOrderId = escapeHtml(order.id || '');
     const safeCustomer = escapeHtml(order.customer || 'Customer');
     const safeDate = escapeHtml(order.date || 'Recent');
     const safeMethod = escapeHtml(order.paymentMethod || 'Online');
     const safePayStatus = escapeHtml(order.paymentStatus || 'Pending');
-    const firstProdId = parseInt((order.items && order.items[0] && order.items[0].id), 10) || 1;
+    const rawFirstId = (order.items && order.items[0] && order.items[0].id != null) ? String(order.items[0].id) : "1";
+    const encodedFirstId = encodeURIComponent(rawFirstId);
 
     return `
       <div class="order-card" style="margin-bottom:1.5rem">
@@ -1647,10 +1896,10 @@ function renderOrdersPage() {
             <div class="order-actions">
               <button type="button" class="btn btn-outline btn-sm btn-order-invoice" data-order-id="${safeOrderId}">Invoice</button>
               ${((order.status || '').toLowerCase() === 'delivered')
-                ? `<a href="product-details.html?id=${firstProdId}&order_id=${encodeURIComponent(order.id || '')}" class="btn btn-gold btn-sm" style="display:inline-flex;align-items:center;gap:4px;"><i class="fa fa-pen"></i> Write Review &rarr;</a>`
+                ? `<a href="product-details.html?id=${encodedFirstId}&order_id=${encodeURIComponent(order.id || '')}" class="btn btn-gold btn-sm" style="display:inline-flex;align-items:center;gap:4px;"><i class="fa fa-pen"></i> Write Review &rarr;</a>`
                 : `<button type="button" class="btn btn-ghost btn-sm btn-order-rate-wait">Rate &amp; Review</button>`
               }
-              <button type="button" class="btn btn-gold btn-sm btn-order-reorder">Reorder</button>
+              <button type="button" class="btn btn-gold btn-sm btn-order-reorder" data-order-id="${safeOrderId}">Reorder</button>
             </div>
           </div>
         </div>
@@ -1664,7 +1913,26 @@ function renderOrdersPage() {
     btn.addEventListener("click", () => showToast("Review writing becomes available once your piece is delivered."));
   });
   container.querySelectorAll(".btn-order-reorder").forEach(btn => {
-    btn.addEventListener("click", () => showToast("Items added to cart!"));
+    btn.addEventListener("click", () => {
+      const targetOrder = filtered.find(o => String(o.id) === String(btn.dataset.orderId || ""));
+      if (!targetOrder || !Array.isArray(targetOrder.items) || targetOrder.items.length === 0) {
+        showToast("No items found in this order.");
+        return;
+      }
+      let addedCount = 0;
+      targetOrder.items.forEach(it => {
+        if (it && it.id != null && DazzleStore.getCatalogItemById(it.id)) {
+          if (addToCart(it.id, Number(it.qty) || 1, it.variant || null, it.img || null)) {
+            addedCount += 1;
+          }
+        }
+      });
+      if (addedCount > 0) {
+        showToast(`✦ Added ${addedCount} item${addedCount > 1 ? "s" : ""} from Order #${targetOrder.id} to cart!`);
+      } else {
+        showToast("Items from this order are currently unavailable.");
+      }
+    });
   });
 }
 
@@ -1960,20 +2228,34 @@ function hydrateOffersPage() {
   }
 
   if (combosGrid && offersData.combos) {
-    combosGrid.innerHTML = offersData.combos.map(cb => {
-      const imgsHTML = (cb.images || []).map((img, i) => `
-        ${i > 0 ? '<span class="combo-plus">+</span>' : ''}
-        <div class="combo-product-img"><img src="${escapeHtml(sanitizeUrl(img, 'product_flower_necklace.jpg'))}" alt="Item"></div>
-      `).join("");
+    const normalizedCombos = offersData.combos.map(rawCb => DazzleStore.normalizeComboAsProduct(rawCb)).filter(Boolean);
+    combosGrid.innerHTML = normalizedCombos.map(cb => {
+      const components = Array.isArray(cb.components) && cb.components.length
+        ? cb.components
+        : (cb.images || []).map((img, i) => ({ name: (cb.items && cb.items[i]) || "Item", img, isGiftPackaging: false }));
+
+      const imgsHTML = components.map((comp, i) => {
+        const plus = i > 0 ? '<span class="combo-plus" aria-hidden="true">+</span>' : "";
+        if (comp.isGiftPackaging || !comp.img) {
+          return `${plus}<div class="combo-product-img combo-gift-tile" title="${escapeHtml(comp.name)}"><i class="fa fa-gift" aria-hidden="true"></i><span>Gift Box</span></div>`;
+        }
+        return `${plus}<div class="combo-product-img"><img src="${escapeHtml(sanitizeUrl(comp.img, 'product_flower_necklace.jpg'))}" alt="${escapeHtml(comp.name)}" loading="lazy"></div>`;
+      }).join("");
 
       const itemsListHTML = (cb.items || []).map(item => `<li>${escapeHtml(item)}</li>`).join("");
+      const safeComboId = escapeHtml(cb.id);
       const safeComboName = escapeHtml(cb.name || "Combo");
+      const detailUrl = `product-details.html?id=${encodeURIComponent(cb.id)}`;
+      const isOutOfStock = cb.inStock === false;
+      const hasOldPrice = Number(cb.oldPrice || 0) > Number(cb.price || 0);
 
       return `
-      <div class="combo-card">
+      <div class="combo-card${isOutOfStock ? " combo-card-oos" : ""}" data-combo-id="${safeComboId}" role="link" tabindex="0" aria-label="View ${safeComboName} details" onclick="handleComboCardClick(event, this.dataset.comboId)" onkeydown="if((event.key==='Enter'||event.key===' ')&&!event.target.closest('button,a')){event.preventDefault();handleComboCardClick(event,this.dataset.comboId);}">
         <div class="combo-header">
-          <div class="combo-name">${safeComboName}</div>
-          <span class="combo-discount">${escapeHtml(cb.discount || 'Special')}</span>
+          <div class="combo-header-title-wrap">
+            <a href="${escapeHtml(detailUrl)}" class="combo-name" onclick="event.stopPropagation()">${safeComboName}</a>
+          </div>
+          <span class="combo-discount">${escapeHtml(isOutOfStock ? "Out of Stock" : (cb.discount || "Special"))}</span>
         </div>
         <div class="combo-products">
           ${imgsHTML}
@@ -1982,21 +2264,34 @@ function hydrateOffersPage() {
           <ul class="combo-includes">
             ${itemsListHTML}
           </ul>
+          <a href="${escapeHtml(detailUrl)}" class="combo-view-link" onclick="event.stopPropagation()">View Set Details &rarr;</a>
           <div class="combo-price-wrap">
             <div>
               <div class="combo-price-new">₹${Number(cb.price || 0).toLocaleString()}</div>
-              <div class="combo-price-old">₹${Number(cb.oldPrice || 0).toLocaleString()}</div>
+              ${hasOldPrice ? `<div class="combo-price-old">₹${Number(cb.oldPrice || 0).toLocaleString()}</div>` : ""}
             </div>
-            <button type="button" class="btn btn-gold btn-sm js-combo-add" data-combo-name="${safeComboName}">Add to Cart</button>
+            <button type="button" class="btn btn-gold btn-sm js-combo-add" data-combo-id="${safeComboId}" data-combo-name="${safeComboName}" ${isOutOfStock ? 'disabled style="opacity:.5;cursor:not-allowed"' : ""}>${isOutOfStock ? "Out of Stock" : "Add to Cart"}</button>
           </div>
         </div>
       </div>`;
     }).join("");
 
     combosGrid.querySelectorAll(".js-combo-add").forEach(btn => {
-      btn.addEventListener("click", () => showToast(`✦ ${btn.dataset.comboName || "Combo"} added to cart!`));
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        addToCart(btn.dataset.comboId || "");
+      });
     });
   }
+}
+
+function handleComboCardClick(event, comboId) {
+  if (event && event.target && (event.target.closest("button") || event.target.closest(".btn") || event.target.closest(".js-combo-add") || event.target.closest("a"))) {
+    return;
+  }
+  if (!comboId) return;
+  window.location.href = `product-details.html?id=${encodeURIComponent(comboId)}`;
 }
 
 // ---- Auto-Init on DOM Ready ----

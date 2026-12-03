@@ -1367,10 +1367,15 @@ function savePendingRazorpayContext(ctx) {
     cart: Array.isArray(ctx.cart) ? ctx.cart.map(it => ({
       id: it.id,
       name: it.name,
+      category: it.category || (it.isCombo ? 'combos' : 'jewellery'),
       price: it.price,
+      oldPrice: it.oldPrice || 0,
+      discount: it.discount || '',
       qty: it.qty || 1,
       variant: it.variant || null,
-      img: it.img || null
+      img: it.img || null,
+      isCombo: Boolean(it.isCombo),
+      comboItems: Array.isArray(it.comboItems) ? it.comboItems : undefined
     })) : [],
     created_at: ctx.created_at || Date.now(),
     pending_verification: ctx.pending_verification || null
@@ -1598,15 +1603,18 @@ function renderCheckout() {
 
   itemsList.innerHTML = state.cart.map(item => {
     const itemTotal = (Number(item.price) || 0) * (Number(item.qty) || 1);
+    const isCombo = Boolean(item.isCombo || (Array.isArray(item.comboItems) && item.comboItems.length) || String(item.category || '').toLowerCase() === 'combos');
+    const comboList = Array.isArray(item.comboItems) ? item.comboItems : [];
     const safeImg = (window.DazzleUtils && window.DazzleUtils.sanitizeUrl)
       ? window.DazzleUtils.sanitizeUrl(item.img, 'product_flower_necklace.jpg')
-      : 'product_flower_necklace.jpg';
+      : (typeof sanitizeUrl === 'function' ? sanitizeUrl(item.img, 'product_flower_necklace.jpg') : 'product_flower_necklace.jpg');
     const safeName = escapeHtml(item.name || '');
     return `
     <div class="checkout-item-mini">
       <div class="checkout-mini-img"><img src="${escapeHtml(safeImg)}" alt="${safeName}"></div>
       <div class="checkout-mini-info">
-        <div class="checkout-mini-title">${safeName}</div>
+        <div class="checkout-mini-title">${safeName} ${isCombo ? '<span class="cart-combo-badge">Combo Set</span>' : ''}</div>
+        ${comboList.length ? `<div class="cart-combo-includes">Includes: ${comboList.map(ci => escapeHtml(ci)).join(' · ')}</div>` : ''}
         <div class="checkout-mini-qty">Qty: ${Number(item.qty) || 1} ${item.variant ? '&bull; ' + escapeHtml(item.variant) : ''}</div>
       </div>
       <div class="checkout-mini-price">₹${itemTotal.toLocaleString()}</div>
@@ -1801,12 +1809,19 @@ function displayOrderConfirmation(order, paymentInfo = {}) {
   const pageItemsEl = document.getElementById('page-placed-order-items');
   if (pageItemsWrap && pageItemsEl) {
     if (items.length > 0) {
-      pageItemsEl.innerHTML = items.map(it => `
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #f2f2f2;font-size:0.83rem">
-          <div><strong>${escapeHtml(it.name || 'Jewellery Item')}</strong> <span style="color:#777">&times; ${Number(it.qty) || 1}</span>${it.variant ? ` <span style="font-size:0.75rem;color:var(--gold);font-weight:600;">(${escapeHtml(it.variant)})</span>` : ''}</div>
-          <div style="font-weight:600;color:var(--text-dark)">${formatInrAmount((Number(it.price) || 0) * (Number(it.qty) || 1))}</div>
+      pageItemsEl.innerHTML = items.map(it => {
+        const isCombo = Boolean(it.isCombo || (Array.isArray(it.comboItems) && it.comboItems.length) || String(it.category || '').toLowerCase() === 'combos');
+        const comboList = Array.isArray(it.comboItems) ? it.comboItems : [];
+        return `
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.75rem;padding:6px 0;border-bottom:1px solid #f2f2f2;font-size:0.83rem">
+          <div>
+            <div><strong>${escapeHtml(it.name || 'Jewellery Item')}</strong> ${isCombo ? '<span class="cart-combo-badge">Combo Set</span>' : ''} <span style="color:#777">&times; ${Number(it.qty) || 1}</span>${it.variant ? ` <span style="font-size:0.75rem;color:var(--gold);font-weight:600;">(${escapeHtml(it.variant)})</span>` : ''}</div>
+            ${comboList.length ? `<div style="font-size:0.72rem;color:#777;margin-top:2px">Includes: ${comboList.map(ci => escapeHtml(ci)).join(' · ')}</div>` : ''}
+          </div>
+          <div style="font-weight:600;color:var(--text-dark);white-space:nowrap">${formatInrAmount((Number(it.price) || 0) * (Number(it.qty) || 1))}</div>
         </div>
-      `).join('');
+      `;
+      }).join('');
       pageItemsWrap.style.display = 'block';
     } else {
       pageItemsWrap.style.display = 'none';

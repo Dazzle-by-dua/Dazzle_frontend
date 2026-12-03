@@ -218,16 +218,18 @@
     </div>
     <div class="grid-3">
       <!-- Combo 1 -->
-      <div class="combo-card">
+      <div class="combo-card" data-combo-id="cb1" role="link" tabindex="0" aria-label="View The Bridal Set details" onclick="handleComboCardClick(event, 'cb1')" onkeydown="if((event.key==='Enter'||event.key===' ')&&!event.target.closest('button,a')){event.preventDefault();handleComboCardClick(event,'cb1');}">
         <div class="combo-header">
-          <div class="combo-name">The Bridal Set</div>
+          <div class="combo-header-title-wrap">
+            <a href="product-details.html?id=cb1" class="combo-name" onclick="event.stopPropagation()">The Bridal Set</a>
+          </div>
           <span class="combo-discount">30% OFF</span>
         </div>
         <div class="combo-products">
           <div class="combo-product-img"><img src="product_flower_necklace.jpg" alt="Flower Pendant Necklace in Bridal Combo Set"></div>
-          <span class="combo-plus">+</span>
+          <span class="combo-plus" aria-hidden="true">+</span>
           <div class="combo-product-img"><img src="product_pearl_earrings.jpg" alt="Pearl Drop Earrings in Bridal Combo Set"></div>
-          <span class="combo-plus">+</span>
+          <span class="combo-plus" aria-hidden="true">+</span>
           <div class="combo-product-img"><img src="product_bracelet.jpg" alt="Delicate Chain Bracelet in Bridal Combo Set"></div>
         </div>
         <div class="combo-body">
@@ -236,25 +238,28 @@
             <li>Pearl Drop Earrings</li>
             <li>Delicate Chain Bracelet</li>
           </ul>
+          <a href="product-details.html?id=cb1" class="combo-view-link" onclick="event.stopPropagation()">View Set Details &rarr;</a>
           <div class="combo-price-wrap">
             <div>
               <div class="combo-price-new">&#8377;10,990</div>
               <div class="combo-price-old">&#8377;14,970</div>
             </div>
-            <button class="btn btn-gold btn-sm" onclick="showToast('&#10022; The Bridal Set added to cart!')">Add to Cart</button>
+            <button type="button" class="btn btn-gold btn-sm js-combo-add" data-combo-id="cb1" data-combo-name="The Bridal Set" onclick="event.stopPropagation();addToCart('cb1')">Add to Cart</button>
           </div>
         </div>
       </div>
 
       <!-- Combo 2 -->
-      <div class="combo-card">
+      <div class="combo-card" data-combo-id="cb2" role="link" tabindex="0" aria-label="View The Everyday Duo details" onclick="handleComboCardClick(event, 'cb2')" onkeydown="if((event.key==='Enter'||event.key===' ')&&!event.target.closest('button,a')){event.preventDefault();handleComboCardClick(event,'cb2');}">
         <div class="combo-header">
-          <div class="combo-name">The Everyday Duo</div>
+          <div class="combo-header-title-wrap">
+            <a href="product-details.html?id=cb2" class="combo-name" onclick="event.stopPropagation()">The Everyday Duo</a>
+          </div>
           <span class="combo-discount">20% OFF</span>
         </div>
         <div class="combo-products">
           <div class="combo-product-img"><img src="product_ring.jpg" alt="Minimal Diamond Ring in Everyday Duo Set"></div>
-          <span class="combo-plus">+</span>
+          <span class="combo-plus" aria-hidden="true">+</span>
           <div class="combo-product-img"><img src="product_bracelet.jpg" alt="Delicate Chain Bracelet in Everyday Duo Set"></div>
         </div>
         <div class="combo-body">
@@ -262,26 +267,31 @@
             <li>Minimal Diamond Ring</li>
             <li>Delicate Chain Bracelet</li>
           </ul>
+          <a href="product-details.html?id=cb2" class="combo-view-link" onclick="event.stopPropagation()">View Set Details &rarr;</a>
           <div class="combo-price-wrap">
             <div>
               <div class="combo-price-new">&#8377;8,540</div>
               <div class="combo-price-old">&#8377;10,680</div>
             </div>
-            <button class="btn btn-gold btn-sm" onclick="showToast('&#10022; The Everyday Duo added to cart!')">Add to Cart</button>
+            <button type="button" class="btn btn-gold btn-sm js-combo-add" data-combo-id="cb2" data-combo-name="The Everyday Duo" onclick="event.stopPropagation();addToCart('cb2')">Add to Cart</button>
           </div>
         </div>
       </div>
 
       <!-- Combo 3 -->
-      <div class="combo-card">
+      <div class="combo-card" data-combo-id="cb3" role="link" tabindex="0" aria-label="View The Gift Set details" onclick="handleComboCardClick(event, 'cb3')" onkeydown="if((event.key==='Enter'||event.key===' ')&&!event.target.closest('button,a')){event.preventDefault();handleComboCardClick(event,'cb3');}">
         <div class="combo-header">
-          <div class="combo-name">The Gift Set</div>
+          <div class="combo-header-title-wrap">
+            <a href="product-details.html?id=cb3" class="combo-name" onclick="event.stopPropagation()">The Gift Set</a>
+          </div>
           <span class="combo-discount">25% OFF</span>
         </div>
         <div class="combo-products">
           <div class="combo-product-img"><img src="product_pearl_earrings.jpg" alt="Pearl Drop Earrings in Premium Gift Set"></div>
-          <span class="combo-plus">+</span>
+          <span class="combo-plus" aria-hidden="true">+</span>
           <div class="combo-product-img"><img src="product_ring.jpg" alt="Minimal Diamond Ring in Premium Gift Set"></div>
+          <span class="combo-plus" aria-hidden="true">+</span>
+          <div class="combo-product-img combo-gift-tile" title="Premium Gift Box &amp; Card"><i class="fa fa-gift" aria-hidden="true"></i><span>Gift Box</span></div>
         </div>
         <div class="combo-body">
           <ul class="combo-includes">
@@ -289,12 +299,13 @@
             <li>Minimal Diamond Ring</li>
             <li>Premium Gift Box &amp; Card</li>
           </ul>
+          <a href="product-details.html?id=cb3" class="combo-view-link" onclick="event.stopPropagation()">View Set Details &rarr;</a>
           <div class="combo-price-wrap">
             <div>
               <div class="combo-price-new">&#8377;6,740</div>
               <div class="combo-price-old">&#8377;8,980</div>
             </div>
-            <button class="btn btn-gold btn-sm" onclick="showToast('&#10022; The Gift Set added to cart!')">Add to Cart</button>
+            <button type="button" class="btn btn-gold btn-sm js-combo-add" data-combo-id="cb3" data-combo-name="The Gift Set" onclick="event.stopPropagation();addToCart('cb3')">Add to Cart</button>
           </div>
         </div>
       </div>
@@ -377,6 +388,7 @@
     </div>
   </div>
 </footer>
+<script src="dazzle_api_client.js"></script>
 <script src="script.js"></script>
 </body>
 </html>

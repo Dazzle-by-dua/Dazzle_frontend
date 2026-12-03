@@ -624,14 +624,20 @@
       async getCombos() {
         return await request("/api/offers/combos");
       },
+      async getComboById(id) {
+        return await request(`/api/offers/combos/${encodeURIComponent(id)}`);
+      },
       async createCombo(combo) {
         return await request("/api/offers/combos", { method: "POST", body: combo });
       },
       async updateCombo(id, updates) {
-        return await request(`/api/offers/combos/${id}`, { method: "PUT", body: updates });
+        return await request(`/api/offers/combos/${encodeURIComponent(id)}`, { method: "PUT", body: updates });
+      },
+      async toggleComboStock(id, inStock) {
+        return await request(`/api/offers/combos/${encodeURIComponent(id)}/stock`, { method: "PATCH", body: { inStock: Boolean(inStock) } });
       },
       async deleteCombo(id) {
-        return await request(`/api/offers/combos/${id}`, { method: "DELETE" });
+        return await request(`/api/offers/combos/${encodeURIComponent(id)}`, { method: "DELETE" });
       }
     },
 
