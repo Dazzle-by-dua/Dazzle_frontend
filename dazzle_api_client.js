@@ -27,6 +27,7 @@
   };
 
   let _inMemoryCsrfToken = null;
+  let _csrfRefreshPromise = null;
   let _migrationInFlight = { admin: null, customer: null };
 
   function escapeHtml(value) {
@@ -105,23 +106,38 @@
     return null;
   }
 
-  async function ensureCsrfToken() {
-    const existing = getCsrfToken();
-    if (existing) return existing;
-    try {
-      const res = await fetch(`${API_CONFIG.BASE_URL}/api/auth/csrf`, {
-        method: "GET",
-        credentials: "include"
-      });
-      if (res.ok) {
-        const data = await res.json().catch(() => ({}));
-        if (data && data.csrf_token) {
-          setCsrfToken(data.csrf_token);
-          return data.csrf_token;
+  async function ensureCsrfToken(forceRefresh = false) {
+    if (!forceRefresh) {
+      const existing = getCsrfToken();
+      if (existing) return existing;
+    }
+    if (_csrfRefreshPromise) {
+      return _csrfRefreshPromise;
+    }
+    const isAdmin = typeof window !== "undefined" && window.location && String(window.location.pathname || "").toLowerCase().includes("/admin");
+    const scope = isAdmin ? "admin" : "customer";
+    _csrfRefreshPromise = (async () => {
+      try {
+        const res = await fetch(`${API_CONFIG.BASE_URL}/api/auth/csrf?scope=${scope}`, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store"
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (data && data.csrf_token) {
+            setCsrfToken(data.csrf_token);
+            return data.csrf_token;
+          }
         }
-      }
-    } catch (e) {}
-    return null;
+      } catch (e) {}
+      return forceRefresh ? null : getCsrfToken();
+    })();
+    try {
+      return await _csrfRefreshPromise;
+    } finally {
+      _csrfRefreshPromise = null;
+    }
   }
 
   function _stripTokenFromStorageObj(key, storageObj) {
@@ -249,9 +265,21 @@
     }
 
     try {
-      const response = await fetch(url, fetchOptions);
+      let response = await fetch(url, fetchOptions);
+      let parsedErrorData = null;
+      if (!response.ok && response.status === 403 && isMutation) {
+        parsedErrorData = await response.json().catch(() => null);
+        if (parsedErrorData && /csrf/i.test(String(parsedErrorData.detail || parsedErrorData.message || ""))) {
+          const freshCsrf = await ensureCsrfToken(true);
+          if (freshCsrf) {
+            fetchOptions.headers["X-CSRF-Token"] = freshCsrf;
+            response = await fetch(url, fetchOptions);
+            parsedErrorData = null;
+          }
+        }
+      }
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ detail: response.statusText }));
+        const errorData = parsedErrorData || (await response.json().catch(() => ({ detail: response.statusText })));
         const apiErr = new Error(errorData.detail || `Request failed with status ${response.status}`);
         apiErr.status = response.status;
         throw apiErr;
@@ -705,14 +733,31 @@
         const headers = { "X-Auth-Mode": "cookie" };
         if (csrfTok) headers["X-CSRF-Token"] = csrfTok;
 
-        const res = await fetch(`${API_CONFIG.BASE_URL}/api/media/upload`, {
+        let res = await fetch(`${API_CONFIG.BASE_URL}/api/media/upload`, {
           method: "POST",
           headers,
           credentials: "include",
           body: formData
         });
+        let parsedErr = null;
+        if (!res.ok && res.status === 403) {
+          parsedErr = await res.json().catch(() => null);
+          if (parsedErr && /csrf/i.test(String(parsedErr.detail || parsedErr.message || ""))) {
+            const freshCsrf = await ensureCsrfToken(true);
+            if (freshCsrf) {
+              headers["X-CSRF-Token"] = freshCsrf;
+              res = await fetch(`${API_CONFIG.BASE_URL}/api/media/upload`, {
+                method: "POST",
+                headers,
+                credentials: "include",
+                body: formData
+              });
+              parsedErr = null;
+            }
+          }
+        }
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({ detail: "Upload failed" }));
+          const errData = parsedErr || (await res.json().catch(() => ({ detail: "Upload failed" })));
           throw new Error(errData.detail || "Upload failed");
         }
         return await res.json();

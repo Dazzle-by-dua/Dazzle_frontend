@@ -505,20 +505,66 @@ window.DazzleStore = window.DazzleStore || {
     }
   },
 
-  async _ensureCsrfToken() {
-    const existing = this._getCsrfToken();
-    if (existing) return existing;
+  _isAdminContext() {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auth/csrf`, { method: "GET", credentials: "include" });
-      if (res.ok) {
-        const data = await res.json().catch(() => ({}));
-        if (data && data.csrf_token) {
-          try { sessionStorage.setItem("dazzle_csrf_token", data.csrf_token); } catch (e) {}
-          return data.csrf_token;
-        }
+      const path = (window.location && window.location.pathname ? window.location.pathname : "").toLowerCase();
+      return path.includes("/admin") || !!(window.AdminAuth && typeof window.AdminAuth.ensureCsrfToken === "function");
+    } catch (e) {
+      return false;
+    }
+  },
+
+  _setCsrfToken(token) {
+    try {
+      if (this._isAdminContext() && window.AdminAuth && typeof window.AdminAuth.setCsrfToken === "function") {
+        window.AdminAuth.setCsrfToken(token);
+      }
+      if (window.DazzleApi && window.DazzleApi.security && typeof window.DazzleApi.security.setCsrfToken === "function") {
+        window.DazzleApi.security.setCsrfToken(token);
+      }
+      if (token) {
+        sessionStorage.setItem("dazzle_csrf_token", String(token));
+      } else {
+        sessionStorage.removeItem("dazzle_csrf_token");
       }
     } catch (e) {}
-    return null;
+  },
+
+  async _ensureCsrfToken(forceRefresh = false) {
+    const isAdmin = this._isAdminContext();
+    if (isAdmin && window.AdminAuth && typeof window.AdminAuth.ensureCsrfToken === "function") {
+      return await window.AdminAuth.ensureCsrfToken(forceRefresh);
+    }
+    if (!forceRefresh) {
+      const existing = this._getCsrfToken();
+      if (existing) return existing;
+    }
+    if (this._csrfRefreshPromise) {
+      return this._csrfRefreshPromise;
+    }
+    const scope = isAdmin ? "admin" : "customer";
+    this._csrfRefreshPromise = (async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/auth/csrf?scope=${scope}`, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store"
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (data && data.csrf_token) {
+            this._setCsrfToken(data.csrf_token);
+            return data.csrf_token;
+          }
+        }
+      } catch (e) {}
+      return forceRefresh ? null : this._getCsrfToken();
+    })();
+    try {
+      return await this._csrfRefreshPromise;
+    } finally {
+      this._csrfRefreshPromise = null;
+    }
   },
 
   _getAuthHeader() {
@@ -553,7 +599,7 @@ window.DazzleStore = window.DazzleStore || {
       ...(extraHeaders || {})
     };
     if (isMutation) {
-      const csrfTok = await this._ensureCsrfToken();
+      const csrfTok = await this._ensureCsrfToken(false);
       if (csrfTok) headers["X-CSRF-Token"] = csrfTok;
     }
     const options = {
@@ -564,11 +610,25 @@ window.DazzleStore = window.DazzleStore || {
     if (body) {
       options.body = JSON.stringify(body);
     }
-    const res = await fetch(`${API_BASE_URL}${endpoint}`, options);
+    let res = await fetch(`${API_BASE_URL}${endpoint}`, options);
+    let parsedErr = null;
+    if (!res.ok && res.status === 403 && isMutation) {
+      parsedErr = await res.json().catch(() => null);
+      const errDetail = parsedErr && (parsedErr.detail || parsedErr.message) ? String(parsedErr.detail || parsedErr.message) : "";
+      if (/csrf/i.test(errDetail)) {
+        const freshCsrf = await this._ensureCsrfToken(true);
+        if (freshCsrf) {
+          headers["X-CSRF-Token"] = freshCsrf;
+          options.headers = headers;
+          res = await fetch(`${API_BASE_URL}${endpoint}`, options);
+          parsedErr = null;
+        }
+      }
+    }
     if (!res.ok) {
       let errorMsg = `API request ${upperMethod} ${endpoint} failed with status ${res.status}`;
       try {
-        const errJson = await res.json();
+        const errJson = parsedErr || await res.json();
         if (errJson && (errJson.detail || errJson.message)) {
           errorMsg = errJson.detail || errJson.message;
         }
@@ -590,7 +650,7 @@ window.DazzleStore = window.DazzleStore || {
     }
     const jsonRes = await res.json();
     if (jsonRes && jsonRes.csrf_token) {
-      try { sessionStorage.setItem("dazzle_csrf_token", jsonRes.csrf_token); } catch (e) {}
+      this._setCsrfToken(jsonRes.csrf_token);
     }
     return jsonRes;
   },
@@ -1360,18 +1420,35 @@ window.DazzleStore = window.DazzleStore || {
     formData.append("folder", folder);
 
     const headers = { "X-Auth-Mode": "cookie" };
-    const csrfTok = await this._ensureCsrfToken();
+    const csrfTok = await this._ensureCsrfToken(false);
     if (csrfTok) headers["X-CSRF-Token"] = csrfTok;
 
-    const res = await fetch(`${API_BASE_URL}/api/upload/image`, {
+    let res = await fetch(`${API_BASE_URL}/api/upload/image`, {
       method: "POST",
       headers,
       credentials: "include",
       body: formData
     });
+    let parsedErr = null;
+    if (!res.ok && res.status === 403) {
+      parsedErr = await res.json().catch(() => null);
+      if (parsedErr && /csrf/i.test(String(parsedErr.detail || parsedErr.message || ""))) {
+        const freshCsrf = await this._ensureCsrfToken(true);
+        if (freshCsrf) {
+          headers["X-CSRF-Token"] = freshCsrf;
+          res = await fetch(`${API_BASE_URL}/api/upload/image`, {
+            method: "POST",
+            headers,
+            credentials: "include",
+            body: formData
+          });
+          parsedErr = null;
+        }
+      }
+    }
 
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
+      const err = parsedErr || (await res.json().catch(() => ({})));
       throw new Error(err.detail || "Cloudinary image upload failed.");
     }
     return await res.json();
@@ -1379,17 +1456,34 @@ window.DazzleStore = window.DazzleStore || {
 
   async deleteImage(publicId) {
     const headers = { "Content-Type": "application/json", "X-Auth-Mode": "cookie" };
-    const csrfTok = await this._ensureCsrfToken();
+    const csrfTok = await this._ensureCsrfToken(false);
     if (csrfTok) headers["X-CSRF-Token"] = csrfTok;
 
-    const res = await fetch(`${API_BASE_URL}/api/upload/image`, {
+    let res = await fetch(`${API_BASE_URL}/api/upload/image`, {
       method: "DELETE",
       headers,
       credentials: "include",
       body: JSON.stringify({ public_id: publicId })
     });
+    let parsedErr = null;
+    if (!res.ok && res.status === 403) {
+      parsedErr = await res.json().catch(() => null);
+      if (parsedErr && /csrf/i.test(String(parsedErr.detail || parsedErr.message || ""))) {
+        const freshCsrf = await this._ensureCsrfToken(true);
+        if (freshCsrf) {
+          headers["X-CSRF-Token"] = freshCsrf;
+          res = await fetch(`${API_BASE_URL}/api/upload/image`, {
+            method: "DELETE",
+            headers,
+            credentials: "include",
+            body: JSON.stringify({ public_id: publicId })
+          });
+          parsedErr = null;
+        }
+      }
+    }
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
+      const err = parsedErr || (await res.json().catch(() => ({})));
       throw new Error(err.detail || "Cloudinary image deletion failed.");
     }
     return await res.json();

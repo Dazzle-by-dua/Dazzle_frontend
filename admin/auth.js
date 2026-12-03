@@ -49,23 +49,36 @@ window.AdminAuth = window.AdminAuth || {
     }
   },
 
-  async ensureCsrfToken() {
-    const existing = this.getCsrfToken();
-    if (existing) return existing;
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/auth/csrf`, {
-        method: "GET",
-        credentials: "include"
-      });
-      if (res.ok) {
-        const data = await res.json().catch(() => ({}));
-        if (data && data.csrf_token) {
-          this.setCsrfToken(data.csrf_token);
-          return data.csrf_token;
+  async ensureCsrfToken(forceRefresh = false) {
+    if (!forceRefresh) {
+      const existing = this.getCsrfToken();
+      if (existing) return existing;
+    }
+    if (this._csrfRefreshPromise) {
+      return this._csrfRefreshPromise;
+    }
+    this._csrfRefreshPromise = (async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/auth/csrf?scope=admin`, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store"
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (data && data.csrf_token) {
+            this.setCsrfToken(data.csrf_token);
+            return data.csrf_token;
+          }
         }
-      }
-    } catch (e) {}
-    return null;
+      } catch (e) {}
+      return forceRefresh ? null : this.getCsrfToken();
+    })();
+    try {
+      return await this._csrfRefreshPromise;
+    } finally {
+      this._csrfRefreshPromise = null;
+    }
   },
 
   _persistSessionMeta(userObj, rememberMe, csrfToken) {
@@ -179,7 +192,7 @@ window.AdminAuth = window.AdminAuth || {
         role: userData.role || "Master Administrator",
         loginTime: new Date().toISOString()
       }, remember, null);
-      await this.ensureCsrfToken();
+      await this.ensureCsrfToken(true);
       return true;
     } catch (e) {
       return false;
@@ -309,11 +322,22 @@ window.AdminAuth = window.AdminAuth || {
       if (csrfTok) {
         headers["X-CSRF-Token"] = csrfTok;
       }
-      await fetch(`${API_BASE_URL}/api/auth/logout`, {
+      let logoutRes = await fetch(`${API_BASE_URL}/api/auth/logout`, {
         method: "POST",
         headers,
         credentials: "include"
-      }).catch(() => {});
+      }).catch(() => null);
+      if (logoutRes && logoutRes.status === 403) {
+        const freshCsrf = await this.ensureCsrfToken(true);
+        if (freshCsrf) {
+          headers["X-CSRF-Token"] = freshCsrf;
+          await fetch(`${API_BASE_URL}/api/auth/logout`, {
+            method: "POST",
+            headers,
+            credentials: "include"
+          }).catch(() => {});
+        }
+      }
     } catch (e) {
       console.warn("Logout notification error:", e);
     }
