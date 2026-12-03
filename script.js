@@ -1745,6 +1745,229 @@ function renderStars(rating) {
   return s;
 }
 
+// ---- Business WhatsApp Order Helpers ----
+const DEFAULT_BUSINESS_WHATSAPP_NUMBER = "916309139498";
+const LEGACY_PLACEHOLDER_WHATSAPP_NUMBERS = new Set(["919876543210", "9876543210"]);
+
+function normalizeWhatsAppNumber(raw) {
+  const text = String(raw == null ? "" : raw).trim();
+  if (!text) return "";
+  const cleaned = text.split("?")[0].split("#")[0];
+  const digits = cleaned.replace(/[^\d]/g, "");
+  if (!digits) return "";
+  if (digits.length === 10) return "91" + digits;
+  if (digits.length === 11 && digits.startsWith("0")) return "91" + digits.slice(1);
+  return digits;
+}
+
+function getBusinessWhatsAppNumber() {
+  try {
+    const settings = (window.DazzleStore && typeof window.DazzleStore.getSettings === "function")
+      ? window.DazzleStore.getSettings()
+      : (typeof DEFAULT_SETTINGS !== "undefined" ? DEFAULT_SETTINGS : null);
+    const candidates = [
+      settings && settings.whatsappNumber,
+      settings && settings.social && settings.social.whatsapp,
+      settings && settings.phone
+    ];
+    for (const c of candidates) {
+      const normalized = normalizeWhatsAppNumber(c);
+      if (normalized && !LEGACY_PLACEHOLDER_WHATSAPP_NUMBERS.has(normalized)) {
+        return normalized;
+      }
+    }
+  } catch (e) {}
+  return normalizeWhatsAppNumber(DEFAULT_SETTINGS && DEFAULT_SETTINGS.social && DEFAULT_SETTINGS.social.whatsapp) || DEFAULT_BUSINESS_WHATSAPP_NUMBER;
+}
+
+function shouldShowWhatsAppOrderButton() {
+  try {
+    const p = (window.location && window.location.pathname ? window.location.pathname : "").toLowerCase();
+    if (p.includes("cart") || p.includes("checkout") || p.includes("orders") || p.includes("/admin")) {
+      return false;
+    }
+    if (typeof document !== "undefined" && document.getElementById("cart-items-list")) {
+      return false;
+    }
+    return true;
+  } catch (e) {
+    return true;
+  }
+}
+
+function buildProductDetailsUrl(id) {
+  const rawId = id == null ? "" : String(id);
+  try {
+    if (typeof window !== "undefined" && window.location && /^https?:$/i.test(window.location.protocol)) {
+      const u = new URL("product-details.html", window.location.href);
+      u.searchParams.set("id", rawId);
+      return u.toString();
+    }
+  } catch (e) {}
+  return `https://dazzlebydua.com/product-details.html?id=${encodeURIComponent(rawId)}`;
+}
+
+function formatINRPrice(amount) {
+  const num = Number(amount) || 0;
+  return `₹${num.toLocaleString("en-IN")}`;
+}
+
+function buildWhatsAppOrderMessage(item, opts = {}) {
+  const qty = Math.max(1, parseInt(opts.qty, 10) || 1);
+  const id = item && item.id != null ? String(item.id) : (opts.id != null ? String(opts.id) : "");
+  const name = (item && item.name ? String(item.name).trim() : "") || "Jewellery Item";
+  const sellingPrice = Number(item && item.price != null ? item.price : opts.price) || 0;
+  const oldPrice = Number(item && item.oldPrice != null ? item.oldPrice : opts.oldPrice) || 0;
+  const isCombo = Boolean(
+    (item && (item.isCombo || String(item.category || "").toLowerCase() === "combos" || (Array.isArray(item.items) && item.items.length > 0)))
+    || opts.isCombo
+  );
+  const link = buildProductDetailsUrl(id);
+  const variant = opts.variant ? String(opts.variant).trim() : "";
+
+  if (isCombo) {
+    const comboItems = (item && Array.isArray(item.items) && item.items.length)
+      ? item.items
+      : (item && Array.isArray(item.comboItems) && item.comboItems.length)
+        ? item.comboItems
+        : (Array.isArray(opts.items) ? opts.items : []);
+    const savings = oldPrice > sellingPrice ? (oldPrice - sellingPrice) : 0;
+    const discountLabel = (item && item.discount ? String(item.discount).trim() : "") || (opts.discount ? String(opts.discount).trim() : "");
+    const lines = [
+      "Hello Dazzle by Dua! I am interested in ordering this jewellery combo.",
+      "",
+      "Combo Details:",
+      `- Combo Name: ${name}`,
+      `- Combo ID: ${id}`,
+      ...(comboItems.length ? ["- Included Items:", ...comboItems.map(ci => `  • ${String(ci).trim()}`)] : []),
+      `- Quantity: ${qty}`,
+      `- Combo Price: ${formatINRPrice(sellingPrice)}`,
+      ...(oldPrice > sellingPrice ? [`- Original Price: ${formatINRPrice(oldPrice)}`] : []),
+      ...(savings > 0 ? [`- You Save: ${formatINRPrice(savings)}${discountLabel ? ` (${discountLabel})` : ""}`] : []),
+      ...(variant ? [`- Variant: ${variant}`] : []),
+      `- Combo Link: ${link}`,
+      "",
+      "Please confirm availability and help me place the order."
+    ];
+    return lines.join("\n");
+  }
+
+  let variantLine = "";
+  if (variant) {
+    variantLine = `- Variant: ${variant}`;
+  } else if (item && Array.isArray(item.variants) && item.variants.length > 0) {
+    const names = item.variants.map(v => (typeof v === "string" ? v : (v && (v.color || v.name || v.label)))).filter(Boolean);
+    if (names.length > 0) {
+      variantLine = `- Available Variants: ${names.join(", ")}`;
+    }
+  }
+
+  const lines = [
+    "Hello Dazzle by Dua! I am interested in ordering this product.",
+    "",
+    "Product Details:",
+    `- Product Name: ${name}`,
+    `- Product ID: ${id}`,
+    `- Quantity: ${qty}`,
+    `- Price: ${formatINRPrice(sellingPrice)}`,
+    ...(variantLine ? [variantLine] : []),
+    `- Product Link: ${link}`,
+    "",
+    "Please confirm availability and help me place the order."
+  ];
+  return lines.join("\n");
+}
+
+function buildWhatsAppOrderUrl(item, opts = {}) {
+  const number = getBusinessWhatsAppNumber();
+  const message = buildWhatsAppOrderMessage(item, opts);
+  return `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
+}
+
+function orderOnWhatsApp(event, productId, extraOpts = {}) {
+  if (event) {
+    if (typeof event.preventDefault === "function") event.preventDefault();
+    if (typeof event.stopPropagation === "function") event.stopPropagation();
+  }
+
+  const targetEl = (event && event.currentTarget) || (event && event.target && typeof event.target.closest === "function" ? event.target.closest("button, a") : null);
+  const resolvedId = productId != null && String(productId).trim() !== ""
+    ? String(productId).trim()
+    : (targetEl && targetEl.dataset ? (targetEl.dataset.id || targetEl.dataset.comboId || "") : "");
+
+  const cardEl = targetEl && typeof targetEl.closest === "function" ? targetEl.closest(".product-card, .combo-card") : null;
+
+  let qty = extraOpts.qty != null ? parseInt(extraOpts.qty, 10) : 1;
+  if (cardEl && extraOpts.qty == null) {
+    const qtyInput = cardEl.querySelector('input[type="number"], .qty-input, select.qty-select, [data-qty-input]');
+    if (qtyInput && qtyInput.value != null) {
+      const parsed = parseInt(qtyInput.value, 10);
+      if (Number.isFinite(parsed) && parsed > 0) qty = parsed;
+    }
+  }
+  qty = Math.max(1, Math.min(99, qty || 1));
+
+  let selectedVariant = extraOpts.variant || null;
+  if (!selectedVariant && cardEl) {
+    const variantInput = cardEl.querySelector('select[data-variant-select], .variant-select, .color-swatch.active, .variant-pill.active');
+    if (variantInput) {
+      selectedVariant = variantInput.value || (variantInput.dataset && (variantInput.dataset.variant || variantInput.dataset.color)) || variantInput.textContent;
+      if (selectedVariant) selectedVariant = String(selectedVariant).trim();
+    }
+  }
+
+  let catalogItem = (window.DazzleStore && typeof window.DazzleStore.getCatalogItemById === "function")
+    ? window.DazzleStore.getCatalogItemById(resolvedId)
+    : null;
+  if (!catalogItem && Array.isArray(window.PRODUCTS)) {
+    catalogItem = window.PRODUCTS.find(x => String(x.id) === String(resolvedId)) || null;
+  }
+
+  if (!catalogItem && cardEl) {
+    const isComboCard = cardEl.classList.contains("combo-card");
+    const nameEl = cardEl.querySelector(".product-name a, .product-name, .combo-name");
+    const priceEl = cardEl.querySelector(".product-price, .combo-price-new");
+    const oldPriceEl = cardEl.querySelector(".product-price-old, .combo-price-old");
+    const discountEl = cardEl.querySelector(".combo-discount, .product-discount-tag");
+    const parseCurrency = (el) => el ? (parseFloat(String(el.textContent || "").replace(/[^\d.]/g, "")) || 0) : 0;
+    const items = isComboCard ? Array.from(cardEl.querySelectorAll(".combo-includes li")).map(li => String(li.textContent || "").trim()).filter(Boolean) : [];
+    catalogItem = {
+      id: resolvedId,
+      name: (nameEl ? nameEl.textContent : "") || (targetEl && targetEl.dataset && targetEl.dataset.comboName) || "Jewellery Item",
+      price: parseCurrency(priceEl),
+      oldPrice: parseCurrency(oldPriceEl),
+      discount: discountEl ? String(discountEl.textContent || "").trim() : "",
+      isCombo: isComboCard,
+      items
+    };
+  }
+
+  if (!catalogItem) {
+    showToast("Could not load product details for WhatsApp.");
+    return null;
+  }
+
+  const waUrl = buildWhatsAppOrderUrl(catalogItem, { ...extraOpts, id: resolvedId || catalogItem.id, qty, variant: selectedVariant });
+  if (typeof window !== "undefined") {
+    const opened = window.open(waUrl, "_blank", "noopener,noreferrer");
+    if (!opened && window.location && typeof window.location.assign === "function") {
+      window.location.assign(waUrl);
+    }
+  }
+  return waUrl;
+}
+
+window.DazzleWhatsApp = {
+  normalizeWhatsAppNumber,
+  getBusinessWhatsAppNumber,
+  shouldShowWhatsAppOrderButton,
+  buildProductDetailsUrl,
+  buildWhatsAppOrderMessage,
+  buildWhatsAppOrderUrl,
+  orderOnWhatsApp
+};
+window.orderOnWhatsApp = orderOnWhatsApp;
+
 // ---- Product Card HTML ----
 function productCardHTML(p) {
   const rawId = String(p.id ?? "");
@@ -1804,7 +2027,10 @@ function productCardHTML(p) {
         <span class="product-price">₹${Number(p.price || 0).toLocaleString()}</span>
         ${actualPrice > sellingPrice ? `<span class="product-price-old">₹${Number(p.oldPrice || 0).toLocaleString()}</span>` : ""}
       </div>
-      <button type="button" class="btn btn-dark btn-sm" data-id="${attrId}" onclick="event.stopPropagation();addToCart(this.dataset.id)" ${!p.inStock ? "disabled style='opacity:.5;cursor:not-allowed'" : ""}>${!p.inStock ? "Out of Stock" : "Add to Cart"}</button>
+      <div class="product-card-actions">
+        <button type="button" class="btn btn-dark btn-sm" data-id="${attrId}" onclick="event.stopPropagation();addToCart(this.dataset.id)" ${!p.inStock ? "disabled style='opacity:.5;cursor:not-allowed'" : ""}>${!p.inStock ? "Out of Stock" : "Add to Cart"}</button>
+        ${shouldShowWhatsAppOrderButton() ? `<button type="button" class="btn btn-whatsapp btn-sm js-wa-order-btn" data-id="${attrId}" onclick="orderOnWhatsApp(event, this.dataset.id)" aria-label="Order ${safeName} on WhatsApp"><i class="fab fa-whatsapp" aria-hidden="true"></i><span>Order on WhatsApp</span></button>` : ""}
+      </div>
     </div>
   </div>`;
 }
@@ -2422,7 +2648,10 @@ function hydrateOffersPage() {
               <div class="combo-price-new">₹${Number(cb.price || 0).toLocaleString()}</div>
               ${hasOldPrice ? `<div class="combo-price-old">₹${Number(cb.oldPrice || 0).toLocaleString()}</div>` : ""}
             </div>
-            <button type="button" class="btn btn-gold btn-sm js-combo-add" data-combo-id="${safeComboId}" data-combo-name="${safeComboName}" ${isOutOfStock ? 'disabled style="opacity:.5;cursor:not-allowed"' : ""}>${isOutOfStock ? "Out of Stock" : "Add to Cart"}</button>
+            <div class="combo-card-actions">
+              <button type="button" class="btn btn-gold btn-sm js-combo-add" data-combo-id="${safeComboId}" data-combo-name="${safeComboName}" ${isOutOfStock ? 'disabled style="opacity:.5;cursor:not-allowed"' : ""}>${isOutOfStock ? "Out of Stock" : "Add to Cart"}</button>
+              ${shouldShowWhatsAppOrderButton() ? `<button type="button" class="btn btn-whatsapp btn-sm js-combo-wa" data-combo-id="${safeComboId}" data-combo-name="${safeComboName}" onclick="orderOnWhatsApp(event, this.dataset.comboId)" aria-label="Order ${safeComboName} on WhatsApp"><i class="fab fa-whatsapp" aria-hidden="true"></i><span>Order on WhatsApp</span></button>` : ""}
+            </div>
           </div>
         </div>
       </div>`;
@@ -2439,7 +2668,7 @@ function hydrateOffersPage() {
 }
 
 function handleComboCardClick(event, comboId) {
-  if (event && event.target && (event.target.closest("button") || event.target.closest(".btn") || event.target.closest(".js-combo-add") || event.target.closest("a"))) {
+  if (event && event.target && (event.target.closest("button") || event.target.closest(".btn") || event.target.closest(".js-combo-add") || event.target.closest(".js-combo-wa") || event.target.closest(".js-wa-order-btn") || event.target.closest("a"))) {
     return;
   }
   if (!comboId) return;
