@@ -2161,9 +2161,9 @@ window.AdminApp = window.AdminApp || {
       const priceLabel = matched ? ` <span style="color:var(--text-muted);font-size:0.7rem">(₹${Number(matched.price || 0).toLocaleString()})</span>` : "";
       const safeName = this._esc(itemName);
       return `
-        <span class="combo-item-chip" style="display:inline-flex;align-items:center;gap:0.4rem;background:#FAF5ED;border:1px solid #D8C5A8;color:var(--text-dark);border-radius:20px;padding:0.25rem 0.6rem;font-size:0.78rem;font-weight:500">
+        <span class="combo-item-chip" style="display:inline-flex;align-items:center;gap:0.35rem;background:#FAF5ED;border:1px solid #D8C5A8;color:var(--text-dark);border-radius:20px;padding:0.25rem 0.35rem 0.25rem 0.65rem;font-size:0.78rem;font-weight:500">
           <span>${safeName}${priceLabel}</span>
-          <button type="button" class="js-combo-item-remove" data-item-idx="${Number(idx)}" title="Remove ${safeName} from combo" aria-label="Remove ${safeName} from combo" style="background:none;border:none;color:#C62828;cursor:pointer;font-size:0.95rem;line-height:1;padding:0 2px;display:inline-flex;align-items:center;justify-content:center">&times;</button>
+          <button type="button" class="js-combo-item-remove" data-item-idx="${Number(idx)}" title="Remove ${safeName} from combo" aria-label="Remove ${safeName} from combo" style="background:rgba(198,40,40,0.08);border:none;border-radius:50%;color:#C62828;cursor:pointer;font-size:1.05rem;line-height:1;min-width:24px;min-height:24px;padding:0;display:inline-flex;align-items:center;justify-content:center">&times;</button>
         </span>
       `;
     }).join("");

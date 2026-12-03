@@ -488,6 +488,16 @@ a.combo-name:hover{color:var(--gold-light);}
 .payment-method-badges{display:flex;gap:0.35rem;align-items:center;flex-shrink:0;}
 #place-order-btn{white-space:normal !important;word-break:break-word;line-height:1.35;text-align:center;}
 #place-order-btn span{white-space:normal !important;}
+.delivery-note-banner{margin-top:1.15rem;padding:1.15rem 1.25rem;background:linear-gradient(135deg,#FFFDF8 0%,#FAF5ED 100%);border:1px solid rgba(197,168,128,0.5);border-left:3px solid var(--gold);border-radius:10px;box-sizing:border-box;width:100%;max-width:100%;min-width:0;color:var(--text-dark);box-shadow:0 4px 16px rgba(17,17,17,0.03);}
+.delivery-note-header{display:flex;align-items:center;gap:0.55rem;margin-bottom:0.55rem;}
+.delivery-note-icon{width:26px;height:26px;border-radius:50%;background:rgba(197,168,128,0.2);color:var(--gold-dark,#9A7B4F);display:inline-flex;align-items:center;justify-content:center;font-size:0.78rem;flex-shrink:0;}
+.delivery-note-title{font-family:"Playfair Display",serif;font-size:0.98rem;font-weight:600;color:var(--text-dark);letter-spacing:0.01em;margin:0;}
+.delivery-note-body{font-size:0.82rem;line-height:1.62;color:var(--text-muted,#5C554C);overflow-wrap:anywhere;}
+.delivery-note-body p{margin:0 0 0.55rem 0;}
+.delivery-note-body p:last-child{margin-bottom:0;}
+.delivery-note-link{color:var(--gold-dark,#9A7B4F);font-weight:600;text-decoration:underline;text-underline-offset:3px;transition:color 0.2s ease;}
+.delivery-note-link:hover{color:var(--text-dark);}
+.delivery-note-signoff{font-family:"Playfair Display",serif;font-style:italic;font-size:0.86rem;font-weight:600;color:var(--text-dark);padding-top:0.2rem;}
 
 /* Order Success Modal */
 .order-modal-backdrop{position:fixed;top:0;left:0;right:0;bottom:0;width:100%;height:100%;background:rgba(17,17,17,.75);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);z-index:99999;display:flex;align-items:center;justify-content:center;padding:1.5rem;box-sizing:border-box;opacity:0;pointer-events:none;overflow-y:auto;transition:opacity .3s ease;}
@@ -669,6 +679,10 @@ a.combo-name:hover{color:var(--gold-light);}
   .payment-method-header input[type="radio"]{margin-top:3px !important;flex-shrink:0 !important;}
   .payment-method-text{min-width:0 !important;flex:1 1 auto !important;word-break:break-word !important;}
   .payment-method-badges{display:flex !important;flex-wrap:wrap !important;gap:0.35rem !important;padding-left:1.85rem !important;align-self:flex-start !important;}
+  .delivery-note-banner{margin-top:0.95rem !important;padding:0.95rem 1rem !important;border-radius:8px !important;}
+  .delivery-note-title{font-size:0.94rem !important;}
+  .delivery-note-body{font-size:0.79rem !important;line-height:1.58 !important;}
+  .delivery-note-signoff{font-size:0.83rem !important;}
   .checkout-coupon-section{padding:0.85rem 0.75rem !important;box-sizing:border-box !important;width:100% !important;max-width:100% !important;}
   #coupon-input-group{width:100% !important;box-sizing:border-box !important;}
   #coupon-code-input{min-width:0 !important;font-size:16px !important;}
@@ -762,6 +776,8 @@ a.combo-name:hover{color:var(--gold-light);}
   .order-summary-card{padding:0.95rem 0.55rem !important;}
   .payment-method-card{padding:0.75rem 0.65rem !important;}
   .payment-method-badges{padding-left:1.5rem !important;}
+  .delivery-note-banner{padding:0.85rem 0.85rem !important;}
+  .delivery-note-body{font-size:0.77rem !important;}
   .grid-4{gap:0.45rem;}
   .product-body{padding:0.45rem 0.45rem 0.55rem;}
   .product-name{font-size:0.78rem;}
