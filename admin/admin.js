@@ -134,19 +134,66 @@ window.AdminApp = window.AdminApp || {
       });
     });
 
-    // Mobile sidebar toggle
+    // Mobile sidebar toggle, close button, backdrop & Escape key
     const toggleBtn = document.getElementById("sidebar-toggle");
+    const closeBtn = document.getElementById("sidebar-close");
+    const backdrop = document.getElementById("sidebar-backdrop");
     const sidebar = document.querySelector(".admin-sidebar");
     if (toggleBtn && sidebar) {
-      toggleBtn.addEventListener("click", () => {
-        sidebar.classList.toggle("mobile-open");
+      toggleBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.toggleMobileSidebar();
       });
-      // Close on clicking outside
+    }
+    if (closeBtn) {
+      closeBtn.addEventListener("click", () => this.closeMobileSidebar());
+    }
+    if (backdrop) {
+      backdrop.addEventListener("click", () => this.closeMobileSidebar());
+    }
+    if (sidebar) {
       document.addEventListener("click", (e) => {
-        if (!sidebar.contains(e.target) && !toggleBtn.contains(e.target)) {
-          sidebar.classList.remove("mobile-open");
+        if (!sidebar.classList.contains("mobile-open")) return;
+        const clickedToggle = toggleBtn && toggleBtn.contains(e.target);
+        if (!sidebar.contains(e.target) && !clickedToggle) {
+          this.closeMobileSidebar();
         }
       });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && sidebar.classList.contains("mobile-open")) {
+          this.closeMobileSidebar();
+        }
+      });
+    }
+  },
+
+  openMobileSidebar() {
+    const sidebar = document.querySelector(".admin-sidebar");
+    const backdrop = document.getElementById("sidebar-backdrop");
+    const toggleBtn = document.getElementById("sidebar-toggle");
+    if (sidebar) sidebar.classList.add("mobile-open");
+    if (backdrop) backdrop.classList.add("open");
+    if (document.body) document.body.classList.add("sidebar-open");
+    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", "true");
+  },
+
+  closeMobileSidebar() {
+    const sidebar = document.querySelector(".admin-sidebar");
+    const backdrop = document.getElementById("sidebar-backdrop");
+    const toggleBtn = document.getElementById("sidebar-toggle");
+    if (sidebar) sidebar.classList.remove("mobile-open");
+    if (backdrop) backdrop.classList.remove("open");
+    if (document.body) document.body.classList.remove("sidebar-open");
+    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", "false");
+  },
+
+  toggleMobileSidebar() {
+    const sidebar = document.querySelector(".admin-sidebar");
+    if (!sidebar) return;
+    if (sidebar.classList.contains("mobile-open")) {
+      this.closeMobileSidebar();
+    } else {
+      this.openMobileSidebar();
     }
   },
 
@@ -201,8 +248,7 @@ window.AdminApp = window.AdminApp || {
     this.updateSidebarBadges();
 
     // Close mobile sidebar on nav
-    const sidebar = document.querySelector(".admin-sidebar");
-    if (sidebar) sidebar.classList.remove("mobile-open");
+    this.closeMobileSidebar();
   },
 
   renderCurrentView() {
@@ -762,8 +808,8 @@ window.AdminApp = window.AdminApp || {
       const safeColorAttr = this._esc(cv.color || '');
 
       return '<div class="color-variant-card" style="background:#fff;border:1px solid #E0D6C8;border-radius:8px;padding:0.95rem;box-shadow:0 1px 4px rgba(0,0,0,0.03);position:relative;">' +
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:0.75rem;padding-bottom:0.6rem;border-bottom:1px solid #F0EAE1;">' +
-          '<div style="display:flex;align-items:center;gap:0.5rem;flex:1;">' +
+        '<div class="color-variant-head">' +
+          '<div class="color-variant-name-wrap">' +
             '<span style="font-size:0.75rem;font-weight:700;color:var(--gold);background:#FAF5ED;padding:3px 8px;border-radius:4px;border:1px solid #ECD9C2;">#' + (nIdx + 1) + '</span>' +
             '<input type="text" class="form-control js-cv-name-input" data-cv-idx="' + nIdx + '" style="font-size:0.85rem;font-weight:600;padding:0.4rem 0.65rem;" placeholder="e.g. 18K Champagne Gold, Rose Gold, Sterling Silver" value="' + safeColorAttr + '">' +
           '</div>' +
@@ -771,16 +817,16 @@ window.AdminApp = window.AdminApp || {
             '<i class="fa fa-trash"></i> Remove' +
           '</button>' +
         '</div>' +
-        '<div style="display:grid;grid-template-columns:1fr 1.3fr;gap:0.9rem;align-items:start;">' +
-          '<div style="background:#FAF8F5;border:1px solid #ECE3D7;border-radius:6px;padding:0.7rem;">' +
+        '<div class="color-variant-grid">' +
+          '<div style="background:#FAF8F5;border:1px solid #ECE3D7;border-radius:6px;padding:0.7rem;min-width:0;">' +
             '<div style="font-size:0.75rem;font-weight:600;color:var(--text-dark);margin-bottom:0.4rem;display:flex;align-items:center;gap:0.3rem;">' +
               '<i class="fa fa-camera" style="color:var(--gold);font-size:0.7rem;"></i> Primary Photo for this Colour <span style="color:#C62828">*</span>' +
             '</div>' +
-            '<div style="display:flex;align-items:center;gap:0.65rem;">' +
+            '<div class="color-variant-media-row">' +
               '<div style="width:64px;height:64px;border-radius:6px;border:1px solid #D5C7B4;background:#fff;overflow:hidden;display:flex;align-items:center;justify-content:center;flex-shrink:0;">' +
                 (hasImg ? '<img src="' + imgSrc + '" style="width:100%;height:100%;object-fit:cover" alt="Variant ' + (nIdx + 1) + '">' : '<span style="font-size:0.65rem;color:var(--text-muted);text-align:center;padding:2px;">No photo</span>') +
               '</div>' +
-              '<div style="flex:1;">' +
+              '<div style="flex:1;min-width:0;">' +
                 '<input type="file" id="cv-file-input-' + nIdx + '" accept="image/*,.svg" style="display:none" onchange="AdminApp.handleColorVariantPrimaryUpload(event, ' + nIdx + ')">' +
                 '<div style="display:flex;gap:0.35rem;flex-wrap:wrap;">' +
                   '<button type="button" class="btn btn-gold btn-sm" style="font-size:0.72rem;padding:0.35rem 0.65rem;" onclick="document.getElementById(\'cv-file-input-' + nIdx + '\').click()">' +
@@ -794,16 +840,16 @@ window.AdminApp = window.AdminApp || {
               '</div>' +
             '</div>' +
           '</div>' +
-          '<div style="background:#FAF8F5;border:1px solid #ECE3D7;border-radius:6px;padding:0.7rem;">' +
-            '<div style="font-size:0.75rem;font-weight:600;color:var(--text-dark);margin-bottom:0.4rem;display:flex;align-items:center;justify-content:space-between;">' +
+          '<div style="background:#FAF8F5;border:1px solid #ECE3D7;border-radius:6px;padding:0.7rem;min-width:0;">' +
+            '<div style="font-size:0.75rem;font-weight:600;color:var(--text-dark);margin-bottom:0.4rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.25rem;">' +
               '<span><i class="fa fa-images" style="color:var(--gold);font-size:0.7rem;"></i> Additional Angles for this Colour</span>' +
               '<span style="font-size:0.68rem;color:var(--text-muted);font-weight:normal">(Optional)</span>' +
             '</div>' +
             '<div style="display:flex;gap:0.4rem;flex-wrap:wrap;min-height:36px;align-items:center;margin-bottom:0.4rem;">' +
               (gallery.length ? gallery.map((gUrl, gIdx) =>
-                '<div style="position:relative;width:42px;height:42px;border-radius:4px;overflow:hidden;border:1px solid #D5C7B4;flex-shrink:0;">' +
+                '<div style="position:relative;width:48px;height:48px;border-radius:4px;overflow:hidden;border:1px solid #D5C7B4;flex-shrink:0;">' +
                   '<img src="' + this._esc(this.formatImgUrl(gUrl)) + '" style="width:100%;height:100%;object-fit:cover" alt="Angle ' + (Number(gIdx) + 1) + '">' +
-                  '<button type="button" onclick="AdminApp.removeColorVariantGalleryImage(' + nIdx + ', ' + (Number(gIdx) || 0) + ')" title="Remove angle" style="position:absolute;top:0;right:0;background:rgba(198,40,40,0.85);color:#fff;border:none;width:14px;height:14px;font-size:9px;line-height:14px;text-align:center;cursor:pointer;padding:0;">&times;</button>' +
+                  '<button type="button" onclick="AdminApp.removeColorVariantGalleryImage(' + nIdx + ', ' + (Number(gIdx) || 0) + ')" title="Remove angle" style="position:absolute;top:0;right:0;background:rgba(198,40,40,0.9);color:#fff;border:none;width:20px;height:20px;font-size:12px;line-height:20px;text-align:center;cursor:pointer;padding:0;">&times;</button>' +
                 '</div>'
               ).join('') : '<span style="font-size:0.7rem;color:var(--text-muted);font-style:italic">No additional angles uploaded</span>') +
             '</div>' +
@@ -944,19 +990,19 @@ window.AdminApp = window.AdminApp || {
     const recentOrdersTable = document.getElementById("dash-recent-orders");
     if (recentOrdersTable) {
       if (orders.length === 0) {
-        recentOrdersTable.innerHTML = `<tr><td colspan="6" class="text-center" style="padding:2rem;color:var(--text-muted)">No orders yet.</td></tr>`;
+        recentOrdersTable.innerHTML = `<tr><td colspan="6" class="text-center table-empty-cell" style="padding:2rem;color:var(--text-muted)">No orders yet.</td></tr>`;
       } else {
         recentOrdersTable.innerHTML = orders.slice(0, 5).map(o => `
           <tr>
-            <td><strong>#${this._esc(o.id)}</strong></td>
-            <td>
+            <td data-label="Order" class="cell-primary"><strong>#${this._esc(o.id)}</strong></td>
+            <td data-label="Customer" class="cell-stack">
               <div style="font-weight:600">${this._esc(o.customer || 'Customer')}</div>
-              <div style="font-size:0.72rem;color:var(--text-muted)">${this._esc(o.email || '')}</div>
+              <div style="font-size:0.72rem;color:var(--text-muted);word-break:break-word">${this._esc(o.email || '')}</div>
             </td>
-            <td>${this._esc(o.date || '')}</td>
-            <td><strong>₹${Number(o.total || 0).toLocaleString()}</strong></td>
-            <td><span class="badge-status ${this.getOrderStatusClass(o.status)}">${this._esc(o.status)}</span></td>
-            <td>
+            <td data-label="Date">${this._esc(o.date || '')}</td>
+            <td data-label="Total"><strong>₹${Number(o.total || 0).toLocaleString()}</strong></td>
+            <td data-label="Status"><span class="badge-status ${this.getOrderStatusClass(o.status)}">${this._esc(o.status)}</span></td>
+            <td data-label="Action" class="cell-actions">
               <button type="button" class="btn btn-outline btn-sm js-open-order" data-order-id="${this._esc(o.id)}">View</button>
             </td>
           </tr>
@@ -972,24 +1018,24 @@ window.AdminApp = window.AdminApp || {
     if (lowStockTable) {
       const oos = products.filter(p => !p.inStock);
       if (oos.length === 0) {
-        lowStockTable.innerHTML = `<tr><td colspan="4" class="text-center" style="padding:1.5rem;color:#2E7D32"><i class="fa fa-check-circle"></i> All products are currently in stock!</td></tr>`;
+        lowStockTable.innerHTML = `<tr><td colspan="4" class="text-center table-empty-cell" style="padding:1.5rem;color:#2E7D32"><i class="fa fa-check-circle"></i> All products are currently in stock!</td></tr>`;
       } else {
         lowStockTable.innerHTML = oos.map(p => {
           const safeId = parseInt(p.id, 10) || 0;
           return `
           <tr>
-            <td>
+            <td data-label="Product" class="cell-primary">
               <div class="prod-thumb-row">
                 <img src="${this._esc(this.formatImgUrl(p.img))}" class="prod-thumb" alt="${this._esc(p.name)}">
-                <div>
+                <div style="min-width:0">
                   <div class="prod-title">${this._esc(p.name)}</div>
                   <div class="prod-meta">${this._esc(p.sku || '')}</div>
                 </div>
               </div>
             </td>
-            <td><strong>₹${Number(p.price).toLocaleString()}</strong></td>
-            <td><span class="badge-status status-outofstock">Out of Stock</span></td>
-            <td>
+            <td data-label="Price"><strong>₹${Number(p.price).toLocaleString()}</strong></td>
+            <td data-label="Status"><span class="badge-status status-outofstock">Out of Stock</span></td>
+            <td data-label="Action" class="cell-actions">
               <button type="button" class="btn btn-gold btn-sm" onclick="AdminApp.toggleProductStock(${safeId})">Restock</button>
             </td>
           </tr>
@@ -1005,16 +1051,16 @@ window.AdminApp = window.AdminApp || {
         const rawInitial = (r.name && String(r.name).trim()[0]) ? String(r.name).trim()[0].toUpperCase() : 'D';
         return `
         <div style="padding:0.85rem 0;border-bottom:1px solid var(--border-color);display:flex;gap:0.75rem;align-items:flex-start">
-          <div style="width:34px;height:34px;border-radius:50%;background:var(--gold-light);color:var(--gold-hover);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.85rem">
+          <div style="width:34px;height:34px;border-radius:50%;background:var(--gold-light);color:var(--gold-hover);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.85rem;flex-shrink:0">
             ${this._esc(rawInitial)}
           </div>
-          <div style="flex:1">
-            <div style="display:flex;align-items:center;justify-content:space-between">
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap">
               <strong style="font-size:0.85rem">${this._esc(r.name || 'Customer')}</strong>
               <span style="color:var(--gold);font-size:0.8rem">${renderStars(r.rating || 5)}</span>
             </div>
-            <div style="font-size:0.74rem;color:var(--text-muted);margin:2px 0">${this._esc(r.product || 'General')} &bull; ${this._esc(r.date || '')}</div>
-            <p style="font-size:0.8rem;color:#444;margin-top:4px">&ldquo;${this._esc(r.text || '')}&rdquo;</p>
+            <div style="font-size:0.74rem;color:var(--text-muted);margin:2px 0;word-break:break-word">${this._esc(r.product || 'General')} &bull; ${this._esc(r.date || '')}</div>
+            <p style="font-size:0.8rem;color:#444;margin-top:4px;word-break:break-word">&ldquo;${this._esc(r.text || '')}&rdquo;</p>
           </div>
         </div>
       `;
@@ -1063,7 +1109,7 @@ window.AdminApp = window.AdminApp || {
     if (!tbody) return;
 
     if (prods.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="8" class="text-center" style="padding:3rem;color:var(--text-muted)">No matching products found.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="text-center table-empty-cell" style="padding:3rem;color:var(--text-muted)">No matching products found.</td></tr>`;
       return;
     }
 
@@ -1080,25 +1126,27 @@ window.AdminApp = window.AdminApp || {
 
       return `
         <tr data-product-id="${safeId}">
-          <td>
+          <td data-label="Product" class="cell-primary">
             <div class="prod-thumb-row">
               <img src="${this._esc(this.formatImgUrl(p.img))}" class="prod-thumb" alt="${safeName}" onerror="this.src='../product_flower_necklace.jpg'">
-              <div>
+              <div style="min-width:0">
                 <div class="prod-title">${safeName}</div>
                 <div class="prod-meta">SKU: ${this._esc(p.sku || ('DBD-' + safeId))}</div>
               </div>
             </div>
           </td>
-          <td><span style="text-transform:capitalize;font-weight:500">${this._esc(p.category || 'General')}</span></td>
-          <td>
-            <div><strong>₹${Number(p.price || 0).toLocaleString()}</strong></div>
-            ${p.oldPrice ? `<div style="font-size:0.72rem;color:var(--text-muted);text-decoration:line-through">₹${Number(p.oldPrice).toLocaleString()}</div>` : ''}
+          <td data-label="Category"><span style="text-transform:capitalize;font-weight:500">${this._esc(p.category || 'General')}</span></td>
+          <td data-label="Price">
+            <div>
+              <div><strong>₹${Number(p.price || 0).toLocaleString()}</strong></div>
+              ${p.oldPrice ? `<div style="font-size:0.72rem;color:var(--text-muted);text-decoration:line-through">₹${Number(p.oldPrice).toLocaleString()}</div>` : ''}
+            </div>
           </td>
-          <td>${stockBadge}</td>
-          <td>${badgesHTML || '<span style="color:var(--text-light)">&mdash;</span>'}</td>
-          <td><span style="color:var(--gold)">★</span> ${Number(p.rating || 5)} <span style="color:var(--text-muted);font-size:0.72rem">(${Number(p.reviews || 0)})</span></td>
-          <td>
-            <div style="display:flex;gap:0.4rem;align-items:center">
+          <td data-label="Stock">${stockBadge}</td>
+          <td data-label="Badges">${badgesHTML || '<span style="color:var(--text-light)">&mdash;</span>'}</td>
+          <td data-label="Rating"><span style="color:var(--gold)">★</span> ${Number(p.rating || 5)} <span style="color:var(--text-muted);font-size:0.72rem">(${Number(p.reviews || 0)})</span></td>
+          <td data-label="Actions" class="cell-actions">
+            <div class="table-action-row">
               <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.openEditProductModal(${safeId})" title="Edit Product"><i class="fa fa-pen"></i></button>
               <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.toggleProductStock(${safeId})" title="${p.inStock ? 'Mark Out of Stock' : 'Mark In Stock'}">
                 <i class="fa ${p.inStock ? 'fa-toggle-on' : 'fa-toggle-off'}" style="color:${p.inStock ? 'var(--gold)' : '#999'}"></i>
@@ -1571,7 +1619,7 @@ window.AdminApp = window.AdminApp || {
     if (!tbody) return;
 
     if (orders.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center" style="padding:3rem;color:var(--text-muted)">No orders matching criteria.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="text-center table-empty-cell" style="padding:3rem;color:var(--text-muted)">No orders matching criteria.</td></tr>`;
       return;
     }
 
@@ -1582,14 +1630,14 @@ window.AdminApp = window.AdminApp || {
       const payStatLower = payStat.toLowerCase();
       return `
         <tr>
-          <td><strong>#${safeOrderId}</strong></td>
-          <td>
+          <td data-label="Order ID" class="cell-primary"><strong>#${safeOrderId}</strong></td>
+          <td data-label="Customer" class="cell-stack">
             <div style="font-weight:600">${this._esc(o.customer || 'Customer')}</div>
-            <div style="font-size:0.72rem;color:var(--text-muted)">${this._esc(o.email || '')} &bull; ${this._esc(o.phone || '')}</div>
+            <div style="font-size:0.72rem;color:var(--text-muted);word-break:break-word">${this._esc(o.email || '')} &bull; ${this._esc(o.phone || '')}</div>
           </td>
-          <td>${this._esc(o.date || 'Recent')}</td>
-          <td>${itemsCount} item${itemsCount > 1 ? 's' : ''}</td>
-          <td>
+          <td data-label="Date">${this._esc(o.date || 'Recent')}</td>
+          <td data-label="Items">${itemsCount} item${itemsCount > 1 ? 's' : ''}</td>
+          <td data-label="Total" class="cell-stack">
             <strong>₹${Number(o.total || 0).toLocaleString()}</strong>
             <div style="display:flex;align-items:center;gap:4px;margin-top:3px;flex-wrap:wrap">
               <span class="badge" style="font-size:0.68rem;padding:2px 6px;border-radius:4px;font-weight:700;background:${payStatLower === 'paid' ? '#e6f4ea' : (payStatLower === 'failed' ? '#fde8e8' : '#fef7e0')};color:${payStatLower === 'paid' ? '#137333' : (payStatLower === 'failed' ? '#9b1c1c' : '#b06000')}">
@@ -1597,10 +1645,10 @@ window.AdminApp = window.AdminApp || {
               </span>
               <span style="font-size:0.7rem;color:var(--text-muted)">${this._esc(o.paymentMethod || 'Online')}</span>
             </div>
-            ${o.razorpay_payment_id ? `<div style="font-size:0.68rem;color:var(--text-muted);font-family:monospace;margin-top:2px" title="Razorpay Payment ID">Ref: ${this._esc(o.razorpay_payment_id)}</div>` : (o.razorpay_order_id ? `<div style="font-size:0.68rem;color:var(--text-muted);font-family:monospace;margin-top:2px" title="Razorpay Order ID">RZP: ${this._esc(o.razorpay_order_id)}</div>` : '')}
+            ${o.razorpay_payment_id ? `<div style="font-size:0.68rem;color:var(--text-muted);font-family:monospace;margin-top:2px;word-break:break-all" title="Razorpay Payment ID">Ref: ${this._esc(o.razorpay_payment_id)}</div>` : (o.razorpay_order_id ? `<div style="font-size:0.68rem;color:var(--text-muted);font-family:monospace;margin-top:2px;word-break:break-all" title="Razorpay Order ID">RZP: ${this._esc(o.razorpay_order_id)}</div>` : '')}
           </td>
-          <td>
-            <select class="form-select js-order-status-select" data-order-id="${safeOrderId}" style="font-size:0.75rem;padding:0.35rem 0.65rem;border-radius:var(--radius-pill)">
+          <td data-label="Status">
+            <select class="form-select js-order-status-select" data-order-id="${safeOrderId}">
               <option value="Processing" ${o.status === 'Processing' ? 'selected' : ''}>Processing</option>
               <option value="Packed" ${o.status === 'Packed' ? 'selected' : ''}>Packed</option>
               <option value="Shipped" ${o.status === 'Shipped' ? 'selected' : ''}>Shipped</option>
@@ -1609,7 +1657,7 @@ window.AdminApp = window.AdminApp || {
               <option value="Cancelled" ${o.status === 'Cancelled' ? 'selected' : ''}>Cancelled</option>
             </select>
           </td>
-          <td>
+          <td data-label="Actions" class="cell-actions">
             <button type="button" class="btn btn-outline btn-sm js-open-order" data-order-id="${safeOrderId}"><i class="fa fa-eye"></i> Details</button>
           </td>
         </tr>
@@ -1761,7 +1809,7 @@ window.AdminApp = window.AdminApp || {
     if (!tbody) return;
 
     if (reviews.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center" style="padding:3rem;color:var(--text-muted)">No reviews found.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="text-center table-empty-cell" style="padding:3rem;color:var(--text-muted)">No reviews found.</td></tr>`;
       return;
     }
 
@@ -1769,23 +1817,25 @@ window.AdminApp = window.AdminApp || {
       const safeRevId = parseInt(r.id, 10) || 0;
       return `
       <tr>
-        <td>
-          <div style="font-weight:600">${this._esc(r.name || 'Customer')}</div>
-          <div style="font-size:0.72rem;color:var(--text-muted)">${this._esc(r.date || '')}</div>
+        <td data-label="Customer" class="cell-primary">
+          <div>
+            <div style="font-weight:600">${this._esc(r.name || 'Customer')}</div>
+            <div style="font-size:0.72rem;color:var(--text-muted)">${this._esc(r.date || '')}</div>
+          </div>
         </td>
-        <td><strong>${this._esc(r.product || 'General')}</strong></td>
-        <td><span style="color:var(--gold)">${renderStars(r.rating || 5)}</span> (${Number(r.rating || 5)})</td>
-        <td style="max-width:300px"><p style="font-size:0.8rem;color:#444">&ldquo;${this._esc(r.text || '')}&rdquo;</p></td>
-        <td>
+        <td data-label="Product"><strong>${this._esc(r.product || 'General')}</strong></td>
+        <td data-label="Rating"><span style="color:var(--gold)">${renderStars(r.rating || 5)}</span> (${Number(r.rating || 5)})</td>
+        <td data-label="Review" class="cell-review-text"><p style="font-size:0.8rem;color:#444">&ldquo;${this._esc(r.text || '')}&rdquo;</p></td>
+        <td data-label="Verified">
           ${r.verified ? '<span style="color:#2E7D32;font-size:0.75rem;font-weight:600">&#10003; Verified</span>' : '<span style="color:var(--text-muted);font-size:0.75rem">Unverified</span>'}
         </td>
-        <td>
+        <td data-label="Status">
           <span class="badge-status ${r.approved !== false ? 'status-approved' : 'status-pending'}">
             ${r.approved !== false ? 'Approved' : 'Pending'}
           </span>
         </td>
-        <td>
-          <div style="display:flex;gap:0.4rem">
+        <td data-label="Actions" class="cell-actions">
+          <div class="table-action-row">
             <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.toggleReviewApproval(${safeRevId})" title="${r.approved !== false ? 'Hide Review' : 'Approve Review'}">
               <i class="fa ${r.approved !== false ? 'fa-eye-slash' : 'fa-check'}"></i>
             </button>
@@ -1907,31 +1957,39 @@ window.AdminApp = window.AdminApp || {
     // Coupons Table
     const couponTbody = document.getElementById("coupons-table-body");
     if (couponTbody) {
-      couponTbody.innerHTML = (offers.coupons || []).map(c => {
-        const safeCid = this._esc(c.id || '');
-        return `
-        <tr>
-          <td><strong style="color:var(--gold);letter-spacing:0.04em">${this._esc(c.code || '')}</strong></td>
-          <td>${this._esc(c.title || c.code || '')}</td>
-          <td>${c.type === 'free_shipping' ? 'Free Express Shipping' : this._esc(c.discount ?? 0) + '% OFF'}</td>
-          <td>₹${Number(c.minOrder || 0).toLocaleString()}</td>
-          <td>${this._esc(c.expiry || 'No Expiry')}</td>
-          <td>
-            <span class="badge-status ${c.active !== false ? 'status-approved' : 'status-outofstock'}">
-              ${c.active !== false ? 'Active' : 'Inactive'}
-            </span>
-          </td>
-          <td>
-            <div style="display:flex;gap:0.4rem">
-              <button type="button" class="btn btn-outline btn-sm js-cp-edit" data-coupon-id="${safeCid}"><i class="fa fa-pen"></i></button>
-              <button type="button" class="btn btn-danger btn-sm js-cp-del" data-coupon-id="${safeCid}"><i class="fa fa-trash"></i></button>
-            </div>
-          </td>
-        </tr>
-      `;
-      }).join("");
-      couponTbody.querySelectorAll(".js-cp-edit").forEach(b => b.addEventListener("click", () => this.openEditCouponModal(b.dataset.couponId)));
-      couponTbody.querySelectorAll(".js-cp-del").forEach(b => b.addEventListener("click", () => this.deleteCouponPrompt(b.dataset.couponId)));
+      const couponsList = offers.coupons || [];
+      if (couponsList.length === 0) {
+        couponTbody.innerHTML = `<tr><td colspan="7" class="text-center table-empty-cell" style="padding:2rem;color:var(--text-muted)">No coupons found.</td></tr>`;
+      } else {
+        couponTbody.innerHTML = couponsList.map(c => {
+          const safeCid = this._esc(c.id || '');
+          const discountTxt = c.type === 'free_shipping'
+            ? 'Free Express Shipping'
+            : (c.type === 'free_delivery' ? 'Free Delivery' : this._esc(c.discount ?? 0) + '% OFF');
+          return `
+          <tr>
+            <td data-label="Code" class="cell-primary"><strong style="color:var(--gold);letter-spacing:0.04em">${this._esc(c.code || '')}</strong></td>
+            <td data-label="Title">${this._esc(c.title || c.code || '')}</td>
+            <td data-label="Discount">${discountTxt}</td>
+            <td data-label="Min. Order">₹${Number(c.minOrder || 0).toLocaleString()}</td>
+            <td data-label="Expiry">${this._esc(c.expiry || 'No Expiry')}</td>
+            <td data-label="Status">
+              <span class="badge-status ${c.active !== false ? 'status-approved' : 'status-outofstock'}">
+                ${c.active !== false ? 'Active' : 'Inactive'}
+              </span>
+            </td>
+            <td data-label="Actions" class="cell-actions">
+              <div class="table-action-row">
+                <button type="button" class="btn btn-outline btn-sm js-cp-edit" data-coupon-id="${safeCid}"><i class="fa fa-pen"></i></button>
+                <button type="button" class="btn btn-danger btn-sm js-cp-del" data-coupon-id="${safeCid}"><i class="fa fa-trash"></i></button>
+              </div>
+            </td>
+          </tr>
+        `;
+        }).join("");
+        couponTbody.querySelectorAll(".js-cp-edit").forEach(b => b.addEventListener("click", () => this.openEditCouponModal(b.dataset.couponId)));
+        couponTbody.querySelectorAll(".js-cp-del").forEach(b => b.addEventListener("click", () => this.deleteCouponPrompt(b.dataset.couponId)));
+      }
     }
 
     // Combos Grid
@@ -2403,15 +2461,17 @@ window.AdminApp = window.AdminApp || {
     if (!list) return;
 
     list.innerHTML = (nav.header || []).map((item, i) => `
-      <div style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem;background:#FFF;border:1px solid var(--border-color);border-radius:var(--radius-sm);margin-bottom:0.5rem">
-        <i class="fa fa-bars" style="color:var(--text-light);cursor:grab"></i>
-        <div style="flex:1">
-          <input type="text" class="form-control js-nav-input" data-idx="${Number(i)}" data-field="name" value="${this._esc(item.name || '')}" style="font-weight:600">
+      <div class="nav-item-row">
+        <i class="fa fa-bars nav-drag-handle" aria-hidden="true"></i>
+        <div class="nav-item-inputs">
+          <div style="flex:1;min-width:0">
+            <input type="text" class="form-control js-nav-input" data-idx="${Number(i)}" data-field="name" value="${this._esc(item.name || '')}" placeholder="Menu Label" style="font-weight:600">
+          </div>
+          <div style="flex:1;min-width:0">
+            <input type="text" class="form-control js-nav-input" data-idx="${Number(i)}" data-field="href" value="${this._esc(item.href || '')}" placeholder="Destination URL">
+          </div>
         </div>
-        <div style="flex:1">
-          <input type="text" class="form-control js-nav-input" data-idx="${Number(i)}" data-field="href" value="${this._esc(item.href || '')}">
-        </div>
-        <button type="button" class="btn btn-danger btn-sm" onclick="AdminApp.deleteNavItem(${Number(i)})" title="Remove"><i class="fa fa-trash"></i></button>
+        <button type="button" class="btn btn-danger btn-sm nav-item-del" onclick="AdminApp.deleteNavItem(${Number(i)})" title="Remove" aria-label="Remove nav link"><i class="fa fa-trash"></i></button>
       </div>
     `).join("");
     list.querySelectorAll(".js-nav-input").forEach(inp => {

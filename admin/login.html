@@ -272,6 +272,40 @@
   .back-to-store a:hover {
     color: var(--gold);
   }
+
+  @media (max-width: 480px) {
+    body {
+      padding: 0.9rem;
+    }
+    .login-card {
+      padding: 1.75rem 1.2rem;
+      border-radius: var(--radius-md);
+    }
+    .login-title {
+      font-size: 1.45rem;
+    }
+    .input-wrapper input {
+      font-size: 16px;
+      min-height: 44px;
+    }
+    .input-toggle-pass {
+      min-width: 40px;
+      min-height: 40px;
+      right: 0.35rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .login-options-row {
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 1rem 0 1.25rem;
+    }
+    .btn-submit-login {
+      min-height: 46px;
+      font-size: 0.9rem;
+    }
+  }
 </style>
 </head>
 <body>

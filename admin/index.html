@@ -31,8 +31,11 @@
 </head>
 <body>
 
+<!-- SIDEBAR BACKDROP (MOBILE) -->
+<div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
+
 <!-- SIDEBAR -->
-<aside class="admin-sidebar">
+<aside class="admin-sidebar" id="admin-sidebar">
   <div class="sidebar-header">
     <div class="sidebar-brand">
       <div class="sidebar-brand-name">
@@ -40,6 +43,7 @@
       </div>
       <div class="sidebar-brand-tag">CMS & Control Center</div>
     </div>
+    <button type="button" class="sidebar-close-btn" id="sidebar-close" aria-label="Close Menu">&times;</button>
   </div>
 
   <nav class="sidebar-menu">
@@ -154,7 +158,7 @@
   <!-- TOPBAR -->
   <header class="admin-topbar">
     <div class="topbar-left">
-      <button class="sidebar-toggle-btn" id="sidebar-toggle" aria-label="Toggle Menu">
+      <button type="button" class="sidebar-toggle-btn" id="sidebar-toggle" aria-label="Toggle Menu" aria-controls="admin-sidebar" aria-expanded="false">
         <i class="fa fa-bars"></i>
       </button>
       <div class="topbar-title-wrap">
@@ -164,15 +168,15 @@
     </div>
 
     <div class="topbar-right">
-      <a href="../index.html" target="_blank" class="btn-store-link">
+      <a href="../index.html" target="_blank" class="btn-store-link" title="View Live Website">
         <i class="fa fa-store"></i>
         <span>View Live Website &rarr;</span>
       </a>
-      <button class="btn btn-primary btn-sm" onclick="AdminApp.openAddProductModal()">
-        <i class="fa fa-plus"></i> New Product
+      <button type="button" class="btn btn-primary btn-sm topbar-new-btn" onclick="AdminApp.openAddProductModal()" title="New Product">
+        <i class="fa fa-plus"></i> <span class="topbar-btn-label">New Product</span>
       </button>
-      <button class="btn btn-outline btn-sm" onclick="AdminAuth.logout()" style="color:#C62828;border-color:rgba(198,40,40,0.3)" title="Logout">
-        <i class="fa fa-sign-out-alt"></i> <span>Logout</span>
+      <button type="button" class="btn btn-outline btn-sm topbar-logout-btn" onclick="AdminAuth.logout()" style="color:#C62828;border-color:rgba(198,40,40,0.3)" title="Logout" aria-label="Logout">
+        <i class="fa fa-sign-out-alt"></i> <span class="topbar-btn-label">Logout</span>
       </button>
     </div>
   </header>
@@ -233,7 +237,7 @@
       </div>
 
       <!-- 2-Column Dashboard Cards -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(400px, 1fr));gap:1.5rem">
+      <div class="dash-panels-grid">
         <!-- Recent Orders -->
         <div class="card">
           <div class="card-header">
@@ -241,7 +245,7 @@
             <button class="btn btn-outline btn-sm" onclick="AdminApp.navigateTo('orders')">View All &rarr;</button>
           </div>
           <div class="table-responsive">
-            <table class="data-table">
+            <table class="data-table data-table-cards">
               <thead>
                 <tr>
                   <th>Order</th>
@@ -266,7 +270,7 @@
             <button class="btn btn-outline btn-sm" onclick="AdminApp.navigateTo('products')">Manage Inventory &rarr;</button>
           </div>
           <div class="table-responsive">
-            <table class="data-table">
+            <table class="data-table data-table-cards">
               <thead>
                 <tr>
                   <th>Product</th>
@@ -332,9 +336,9 @@
       </div>
 
       <!-- Products Table -->
-      <div class="card" style="padding:0;overflow:hidden">
+      <div class="card table-card-wrap">
         <div class="table-responsive">
-          <table class="data-table">
+          <table class="data-table data-table-cards">
             <thead>
               <tr>
                 <th>Product</th>
@@ -404,9 +408,9 @@
       </div>
 
       <!-- Orders Table -->
-      <div class="card" style="padding:0;overflow:hidden">
+      <div class="card table-card-wrap">
         <div class="table-responsive">
-          <table class="data-table">
+          <table class="data-table data-table-cards">
             <thead>
               <tr>
                 <th>Order ID</th>
@@ -450,9 +454,9 @@
       </div>
 
       <!-- Reviews Table -->
-      <div class="card" style="padding:0;overflow:hidden">
+      <div class="card table-card-wrap">
         <div class="table-responsive">
-          <table class="data-table">
+          <table class="data-table data-table-cards">
             <thead>
               <tr>
                 <th>Customer</th>
@@ -495,7 +499,7 @@
           <h3 class="card-title"><i class="fa fa-ticket-alt" style="color:var(--gold)"></i> Active Coupon Codes</h3>
         </div>
         <div class="table-responsive">
-          <table class="data-table">
+          <table class="data-table data-table-cards">
             <thead>
               <tr>
                 <th>Code</th>
@@ -750,21 +754,21 @@
           <div class="form-row" style="margin-top:0.5rem">
             <div class="form-group">
               <label class="form-label">Stat 1 (Num &bull; Label)</label>
-              <div style="display:flex;gap:0.4rem">
+              <div class="stat-pair-row">
                 <input type="text" class="form-control" id="hp-feat-stat1-num" placeholder="500+">
                 <input type="text" class="form-control" id="hp-feat-stat1-lbl" placeholder="Happy Customers">
               </div>
             </div>
             <div class="form-group">
               <label class="form-label">Stat 2 (Num &bull; Label)</label>
-              <div style="display:flex;gap:0.4rem">
+              <div class="stat-pair-row">
                 <input type="text" class="form-control" id="hp-feat-stat2-num" placeholder="50+">
                 <input type="text" class="form-control" id="hp-feat-stat2-lbl" placeholder="Unique Designs">
               </div>
             </div>
             <div class="form-group">
               <label class="form-label">Stat 3 (Num &bull; Label)</label>
-              <div style="display:flex;gap:0.4rem">
+              <div class="stat-pair-row">
                 <input type="text" class="form-control" id="hp-feat-stat3-num" placeholder="4.8★">
                 <input type="text" class="form-control" id="hp-feat-stat3-lbl" placeholder="Avg. Rating">
               </div>
@@ -870,8 +874,8 @@
         </div>
       </div>
 
-      <div style="display:flex;justify-content:flex-end;margin-top:1.5rem">
-        <button class="btn btn-gold" style="padding:0.75rem 2rem;font-size:0.9rem" onclick="AdminApp.saveHomepageManager(event)">
+      <div class="hp-save-bottom">
+        <button class="btn btn-gold hp-save-bottom-btn" onclick="AdminApp.saveHomepageManager(event)">
           <i class="fa fa-save"></i> Save All Homepage Changes
         </button>
       </div>
@@ -955,7 +959,7 @@
         </div>
       </div>
 
-      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(360px, 1fr));gap:1.5rem">
+      <div class="settings-grid">
         <!-- Brand & Store Details -->
         <div class="card">
           <div class="card-header">
@@ -1091,7 +1095,7 @@
           </div>
         </div>
 
-        <div class="form-row" style="align-items:center;background:#FAF7F2;padding:0.75rem 1rem;border-radius:var(--radius-sm);margin-bottom:1.2rem">
+        <div class="product-flags-row">
           <div style="flex:1">
             <label class="form-switch">
               <input type="checkbox" id="prod-stock-check" style="display:none" checked>
@@ -1099,7 +1103,7 @@
               <span style="font-weight:600;font-size:0.82rem">In Stock &amp; Available for Purchase</span>
             </label>
           </div>
-          <div style="flex:2;display:flex;gap:1rem;flex-wrap:wrap">
+          <div class="product-badges-checks">
             <label style="display:flex;align-items:center;gap:0.35rem;font-size:0.78rem;cursor:pointer">
               <input type="checkbox" id="badge-bestseller"> Bestseller
             </label>
@@ -1170,8 +1174,8 @@
         </div>
 
         <!-- Image-Based Colour Variants Manager -->
-        <div class="form-group" style="background:#FAF8F5;border:1px solid #E8DDD0;border-radius:var(--radius-md);padding:1.15rem;margin-bottom:1.3rem;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;flex-wrap:wrap;gap:0.5rem;">
+        <div class="form-group color-variants-box">
+          <div class="color-variants-box-head">
             <div>
               <label class="form-label" style="font-weight:700;margin-bottom:0.15rem;display:flex;align-items:center;gap:0.45rem;color:var(--text-dark);">
                 <i class="fa fa-images" style="color:var(--gold)"></i> Product Colour Versions (Image-Based Variants)
@@ -1301,7 +1305,7 @@
           <label class="form-label">Review Text <span class="req">*</span></label>
           <textarea class="form-textarea" id="rev-text" rows="3" placeholder="Tell us about the customer's experience..." required></textarea>
         </div>
-        <div class="form-row" style="gap:2rem">
+        <div class="review-flags-row">
           <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer">
             <input type="checkbox" id="rev-verified" checked> Verified Purchase Badge
           </label>
@@ -1420,8 +1424,8 @@
         <div class="form-group">
           <label class="form-label">Included Items (Comma-separated)</label>
           <input type="text" class="form-control" id="combo-items" placeholder="Flower Pendant Necklace, Pearl Drop Earrings">
-          <div style="display:flex;gap:0.5rem;margin-top:0.5rem;align-items:center;flex-wrap:wrap">
-            <select class="form-select" id="combo-product-picker" style="flex:1;min-width:180px">
+          <div class="combo-picker-row">
+            <select class="form-select" id="combo-product-picker">
               <option value="">Quick-add existing product...</option>
             </select>
             <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.addSelectedProductToCombo()">
