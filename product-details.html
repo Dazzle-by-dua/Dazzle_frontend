@@ -612,7 +612,6 @@ function renderProductDetails() {
     if (components.length > 0) {
       const compCardsHTML = components.map(comp => {
         const compProd = comp.product || null;
-        const compHref = compProd ? `product-details.html?id=${encodeURIComponent(compProd.id)}` : "";
         const compImg = comp.img ? safeUrl(comp.img, "product_flower_necklace.jpg") : "";
         const thumbHTML = (comp.isGiftPackaging || !compImg)
           ? `<div class="combo-included-gift-thumb"><i class="fa fa-gift" aria-hidden="true"></i></div>`
@@ -620,21 +619,20 @@ function renderProductDetails() {
         const compOosBadge = (compProd && (compProd.inStock === false || (typeof compProd.stock === "number" && compProd.stock <= 0)))
           ? `<span class="combo-item-status-oos">Out of Stock</span>`
           : "";
-        const compMeta = compProd
-          ? `Individual value: &#8377;${Number(compProd.price || 0).toLocaleString()}`
-          : (comp.isGiftPackaging ? "Complimentary Luxury Presentation" : "Included in this set");
+        const compMeta = comp.isGiftPackaging
+          ? "Complimentary Luxury Presentation"
+          : "Included in this set";
 
         return `
           <div class="combo-included-item">
-            ${compHref ? `<a href="${escapeHtml(compHref)}">${thumbHTML}</a>` : thumbHTML}
+            ${thumbHTML}
             <div class="combo-included-info">
               <div class="combo-included-name">
-                ${compHref ? `<a href="${escapeHtml(compHref)}">${escapeHtml(comp.name)}</a>` : `<span>${escapeHtml(comp.name)}</span>`}
+                <span>${escapeHtml(comp.name)}</span>
                 ${compOosBadge}
               </div>
               <div class="combo-included-meta">${compMeta}</div>
             </div>
-            ${compHref ? `<a href="${escapeHtml(compHref)}" class="combo-included-piece-link">View Piece &rarr;</a>` : ""}
           </div>
         `;
       }).join("");

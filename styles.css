@@ -383,12 +383,8 @@ a.combo-name:hover{color:var(--gold-light);}
 .combo-included-gift-thumb{display:flex;align-items:center;justify-content:center;color:var(--gold);background:linear-gradient(135deg,#FFFDF8,#F3E6D3);font-size:1.25rem;}
 .combo-included-info{flex:1;min-width:0;}
 .combo-included-name{font-size:.88rem;font-weight:600;color:var(--text-dark);display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;}
-.combo-included-name a{color:var(--text-dark);text-decoration:none;}
-.combo-included-name a:hover{color:var(--gold-hover);}
 .combo-included-meta{font-size:.75rem;color:var(--text-muted);margin-top:.15rem;}
 .combo-item-status-oos{font-size:.66rem;font-weight:700;text-transform:uppercase;background:#FDE8E8;color:#9B1C1C;padding:.15rem .45rem;border-radius:10px;}
-.combo-included-piece-link{font-size:.74rem;font-weight:700;color:var(--gold-hover);white-space:nowrap;text-decoration:none;flex-shrink:0;}
-.combo-included-piece-link:hover{color:var(--text-dark);text-decoration:underline;}
 .cart-combo-badge{display:inline-flex;align-items:center;font-size:.65rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--gold-hover);background:rgba(212,175,124,.16);border:1px solid rgba(212,175,124,.35);padding:.15rem .5rem;border-radius:20px;vertical-align:middle;}
 .cart-combo-includes{font-size:.72rem;color:var(--text-muted);margin-top:3px;line-height:1.45;}
 .detail-variant-section{margin-bottom:1.5rem;}
@@ -696,7 +692,6 @@ a.combo-name:hover{color:var(--gold-light);}
   .combo-included-section{padding:0.9rem;}
   .combo-included-item{gap:0.65rem;padding:0.5rem;}
   .combo-included-thumb,.combo-included-gift-thumb{width:46px;height:46px;}
-  .combo-included-piece-link{display:none;}
   .current-offer-top{padding:1.25rem 1rem 1rem;}
   .current-offer-body{padding:1.25rem 1rem;}
 
