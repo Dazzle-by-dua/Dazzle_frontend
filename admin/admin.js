@@ -1959,7 +1959,7 @@ window.AdminApp = window.AdminApp || {
               <span class="sidebar-badge">${this._esc(cb.discount || 'Special')}</span>
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.75rem;font-size:0.72rem;color:var(--text-muted)">
-              <span>ID: <code>${safeComboId}</code></span>
+              <span>ID: <code>${safeComboId}</code>${cb.sku ? ` &bull; SKU: <code>${this._esc(cb.sku)}</code>` : ''}</span>
               <span class="badge" style="font-size:0.68rem;padding:2px 8px;border-radius:12px;background:${inStock ? '#E8F5E9' : '#FDE8E8'};color:${inStock ? '#2E7D32' : '#9B1C1C'}">
                 ${inStock ? 'In Stock' : 'Out of Stock'}
               </span>
@@ -2114,6 +2114,8 @@ window.AdminApp = window.AdminApp || {
     this.editingComboId = null;
     document.getElementById("modal-combo-title").textContent = "Add Jewellery Combo";
     document.getElementById("combo-form").reset();
+    const skuEl = document.getElementById("combo-sku");
+    if (skuEl) skuEl.value = "";
     const instockEl = document.getElementById("combo-instock");
     if (instockEl) instockEl.checked = true;
     const descEl = document.getElementById("combo-description");
@@ -2134,6 +2136,8 @@ window.AdminApp = window.AdminApp || {
     document.getElementById("combo-discount").value = cb.discount || "";
     document.getElementById("combo-price").value = cb.price || 0;
     document.getElementById("combo-oldprice").value = cb.oldPrice || 0;
+    const skuEl = document.getElementById("combo-sku");
+    if (skuEl) skuEl.value = cb.sku || "";
     document.getElementById("combo-items").value = (cb.items || []).join(", ");
     const descEl = document.getElementById("combo-description");
     if (descEl) descEl.value = cb.description || "";
@@ -2153,15 +2157,27 @@ window.AdminApp = window.AdminApp || {
     const oldPrice = parseInt(document.getElementById("combo-oldprice").value, 10) || 0;
     const itemsRaw = document.getElementById("combo-items").value.trim();
     const items = itemsRaw ? itemsRaw.split(",").map(i => i.trim()).filter(Boolean) : [];
+    const sku = (document.getElementById("combo-sku")?.value || "").trim();
     const description = (document.getElementById("combo-description")?.value || "").trim();
     const inStock = document.getElementById("combo-instock") ? document.getElementById("combo-instock").checked : true;
     const images = (this.currentComboGallery && this.currentComboGallery.length) ? this.currentComboGallery : ["product_flower_necklace.jpg"];
+
+    const offersData = DazzleStore.getOffers() || {};
+    const prods = DazzleStore.getProducts() || [];
+    if (sku) {
+      const normSku = sku.toLowerCase();
+      const dupCombo = (offersData.combos || []).some(c => String(c.id) !== String(this.editingComboId || "") && String(c.sku || "").trim().toLowerCase() === normSku);
+      const dupProd = prods.some(p => String(p.sku || "").trim().toLowerCase() === normSku);
+      if (dupCombo || dupProd) {
+        this.showToast(`SKU "${sku}" is already in use by another product or combo.`, "error");
+        return;
+      }
+    }
 
     if (!discount && oldPrice > price && oldPrice > 0) {
       discount = `${Math.round(((oldPrice - price) / oldPrice) * 100)}% OFF`;
     }
 
-    const prods = DazzleStore.getProducts() || [];
     const itemIds = items.map(itName => {
       const m = prods.find(p => String(p.name || "").trim().toLowerCase() === itName.toLowerCase());
       return m ? m.id : null;
@@ -2181,6 +2197,9 @@ window.AdminApp = window.AdminApp || {
       inStock,
       badges: ["combo", "offer"]
     };
+    if (sku) {
+      payload.sku = sku;
+    }
 
     try {
       if (this.editingComboId) {
