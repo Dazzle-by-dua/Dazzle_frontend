@@ -282,9 +282,14 @@ window.AdminApp = window.AdminApp || {
   async uploadToCloudinary(file, folder = "dazzle_by_dua") {
     if (!file) throw new Error("No file selected.");
 
-    // Validate image MIME type (explicitly disallow SVG scripts on client too)
-    if (file.type && (!file.type.startsWith("image/") || file.type === "image/svg+xml")) {
-      throw new Error(`File "${file.name}" is not a supported raster image (${file.type}). Allowed formats: JPEG, PNG, WEBP, GIF, AVIF.`);
+    // Validate image MIME type / extension (supports JPEG, PNG, WEBP, GIF, AVIF, and SVG converted server-side to WEBP)
+    const lowerName = String(file.name || "").toLowerCase();
+    const isSvgFile = file.type === "image/svg+xml" || (!file.type && lowerName.endsWith(".svg"));
+    if (file.type && !file.type.startsWith("image/") && !isSvgFile) {
+      throw new Error(`File "${file.name}" is not a supported image (${file.type}). Allowed formats: JPEG, PNG, WEBP, GIF, AVIF, SVG.`);
+    }
+    if (!file.type && lowerName && !/\.(?:jpe?g|png|webp|gif|avif|svg)$/i.test(lowerName)) {
+      throw new Error(`File "${file.name}" is not a supported image format. Allowed formats: JPEG, PNG, WEBP, GIF, AVIF, SVG.`);
     }
 
     // Validate size (10 MB max)
@@ -354,17 +359,26 @@ window.AdminApp = window.AdminApp || {
     const previousInputVal = inputEl ? inputEl.value : "";
     const previousPreviewSrc = previewEl ? previewEl.src : "";
 
+    const isSvg = (file.type === "image/svg+xml") || String(file.name || "").toLowerCase().endsWith(".svg");
     if (statusEl) {
       statusEl.className = "upload-status loading";
-      this._setStatusHtml(statusEl, "fa fa-spinner fa-spin", `Uploading "${file.name}" to Cloudinary...`);
+      this._setStatusHtml(
+        statusEl,
+        "fa fa-spinner fa-spin",
+        isSvg
+          ? `Validating & converting SVG "${file.name}" to WEBP...`
+          : `Uploading "${file.name}" to Cloudinary...`
+      );
     }
 
-    // Instant local preview while uploading
+    // Instant local preview while uploading for raster images only (NEVER render raw SVG locally in browser)
     let objectUrl = null;
-    try {
-      objectUrl = URL.createObjectURL(file);
-      if (previewEl) previewEl.src = objectUrl;
-    } catch (err) {}
+    if (!isSvg) {
+      try {
+        objectUrl = URL.createObjectURL(file);
+        if (previewEl) previewEl.src = objectUrl;
+      } catch (err) {}
+    }
 
     this._activeUploads = (this._activeUploads || 0) + 1;
     try {
@@ -767,7 +781,7 @@ window.AdminApp = window.AdminApp || {
                 (hasImg ? '<img src="' + imgSrc + '" style="width:100%;height:100%;object-fit:cover" alt="Variant ' + (nIdx + 1) + '">' : '<span style="font-size:0.65rem;color:var(--text-muted);text-align:center;padding:2px;">No photo</span>') +
               '</div>' +
               '<div style="flex:1;">' +
-                '<input type="file" id="cv-file-input-' + nIdx + '" accept="image/*" style="display:none" onchange="AdminApp.handleColorVariantPrimaryUpload(event, ' + nIdx + ')">' +
+                '<input type="file" id="cv-file-input-' + nIdx + '" accept="image/*,.svg" style="display:none" onchange="AdminApp.handleColorVariantPrimaryUpload(event, ' + nIdx + ')">' +
                 '<div style="display:flex;gap:0.35rem;flex-wrap:wrap;">' +
                   '<button type="button" class="btn btn-gold btn-sm" style="font-size:0.72rem;padding:0.35rem 0.65rem;" onclick="document.getElementById(\'cv-file-input-' + nIdx + '\').click()">' +
                     '<i class="fa fa-cloud-upload-alt"></i> ' + (hasImg ? 'Change Photo' : 'Upload Photo') +
@@ -794,7 +808,7 @@ window.AdminApp = window.AdminApp || {
               ).join('') : '<span style="font-size:0.7rem;color:var(--text-muted);font-style:italic">No additional angles uploaded</span>') +
             '</div>' +
             '<div>' +
-              '<input type="file" id="cv-gallery-file-input-' + nIdx + '" accept="image/*" multiple style="display:none" onchange="AdminApp.handleColorVariantGalleryUpload(event, ' + nIdx + ')">' +
+              '<input type="file" id="cv-gallery-file-input-' + nIdx + '" accept="image/*,.svg" multiple style="display:none" onchange="AdminApp.handleColorVariantGalleryUpload(event, ' + nIdx + ')">' +
               '<button type="button" class="btn btn-outline btn-sm" style="font-size:0.72rem;padding:0.3rem 0.6rem;background:#fff;" onclick="document.getElementById(\'cv-gallery-file-input-' + nIdx + '\').click()">' +
                 '<i class="fa fa-plus-circle" style="color:var(--gold)"></i> Add Angle Photos' +
               '</button>' +

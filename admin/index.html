@@ -587,7 +587,7 @@
             <div class="form-group">
               <label class="form-label">Hero Background Image</label>
               <input type="hidden" id="hp-hero-bg" value="hero_necklace.jpg">
-              <input type="file" id="hp-hero-bg-file" accept="image/*" style="display:none" onchange="AdminApp.handleImageUpload(event, 'hp-hero-bg', 'hp-hero-bg-preview', 'hp-hero-upload-status')">
+              <input type="file" id="hp-hero-bg-file" accept="image/*,.svg" style="display:none" onchange="AdminApp.handleImageUpload(event, 'hp-hero-bg', 'hp-hero-bg-preview', 'hp-hero-upload-status')">
               <div class="cloudinary-upload-card">
                 <div class="upload-preview-box" style="width:110px;height:65px">
                   <img id="hp-hero-bg-preview" src="../hero_necklace.jpg" alt="Hero Preview">
@@ -708,7 +708,7 @@
             <div class="form-group">
               <label class="form-label">Featured Collection Banner</label>
               <input type="hidden" id="hp-feat-img" value="featured_collection.jpg">
-              <input type="file" id="hp-feat-img-file" accept="image/*" style="display:none" onchange="AdminApp.handleImageUpload(event, 'hp-feat-img', 'hp-feat-img-preview', 'hp-feat-upload-status')">
+              <input type="file" id="hp-feat-img-file" accept="image/*,.svg" style="display:none" onchange="AdminApp.handleImageUpload(event, 'hp-feat-img', 'hp-feat-img-preview', 'hp-feat-upload-status')">
               <div class="cloudinary-upload-card">
                 <div class="upload-preview-box" style="width:110px;height:65px">
                   <img id="hp-feat-img-preview" src="../featured_collection.jpg" alt="Featured Preview">
@@ -934,7 +934,7 @@
           <p class="view-subheading">Browse store photography, copy relative asset filenames, or preview images.</p>
         </div>
         <div class="view-actions">
-          <input type="file" id="media-gallery-file-input" accept="image/*" multiple style="display:none" onchange="AdminApp.handleMediaLibraryUpload(event)">
+          <input type="file" id="media-gallery-file-input" accept="image/*,.svg" multiple style="display:none" onchange="AdminApp.handleMediaLibraryUpload(event)">
           <button type="button" class="btn btn-gold btn-sm" onclick="document.getElementById('media-gallery-file-input').click()">
             <i class="fa fa-cloud-upload-alt"></i> Upload to Cloudinary
           </button>
@@ -1119,7 +1119,7 @@
         <div class="form-group">
           <label class="form-label">Primary Product Photography <span class="req">*</span></label>
           <input type="hidden" id="prod-img" value="product_flower_necklace.jpg">
-          <input type="file" id="prod-file-input" accept="image/*" style="display:none" onchange="AdminApp.handleImageUpload(event, 'prod-img', 'prod-img-preview', 'prod-upload-status')">
+          <input type="file" id="prod-file-input" accept="image/*,.svg" style="display:none" onchange="AdminApp.handleImageUpload(event, 'prod-img', 'prod-img-preview', 'prod-upload-status')">
           
           <div class="cloudinary-upload-card" id="prod-upload-container">
             <div class="upload-preview-box">
@@ -1135,7 +1135,7 @@
                 </button>
               </div>
               <div class="upload-status" id="prod-upload-status">
-                <span class="status-hint"><i class="fa fa-info-circle"></i> Uploads directly to Cloudinary &bull; Supports PNG, JPG, WEBP</span>
+                <span class="status-hint"><i class="fa fa-info-circle"></i> Uploads directly to Cloudinary &bull; Supports PNG, JPG, WEBP, GIF, AVIF, SVG (converted to WEBP)</span>
               </div>
             </div>
           </div>
@@ -1144,7 +1144,7 @@
         <!-- Product Gallery Images (Cloudinary Multi-Upload) -->
         <div class="form-group">
           <label class="form-label">Product Gallery Photography (Multiple Angles)</label>
-          <input type="file" id="prod-gallery-file-input" accept="image/*" multiple style="display:none" onchange="AdminApp.handleGalleryUpload(event)">
+          <input type="file" id="prod-gallery-file-input" accept="image/*,.svg" multiple style="display:none" onchange="AdminApp.handleGalleryUpload(event)">
           <div class="gallery-upload-card">
             <div class="gallery-thumbs-list" id="prod-gallery-list">
               <!-- Dynamically populated thumbnail chips with remove 'x' buttons -->
@@ -1234,7 +1234,7 @@
         <div class="form-group">
           <label class="form-label">Category Image / Banner</label>
           <input type="hidden" id="cat-img" value="product_flower_necklace.jpg">
-          <input type="file" id="cat-file-input" accept="image/*" style="display:none" onchange="AdminApp.handleImageUpload(event, 'cat-img', 'cat-img-preview', 'cat-upload-status')">
+          <input type="file" id="cat-file-input" accept="image/*,.svg" style="display:none" onchange="AdminApp.handleImageUpload(event, 'cat-img', 'cat-img-preview', 'cat-upload-status')">
           
           <div class="cloudinary-upload-card">
             <div class="upload-preview-box">
@@ -1434,7 +1434,7 @@
         <!-- Combo Images (Cloudinary Multi-Upload) -->
         <div class="form-group">
           <label class="form-label">Combo Set Images</label>
-          <input type="file" id="combo-file-input" accept="image/*" multiple style="display:none" onchange="AdminApp.handleComboGalleryUpload(event)">
+          <input type="file" id="combo-file-input" accept="image/*,.svg" multiple style="display:none" onchange="AdminApp.handleComboGalleryUpload(event)">
           <div class="gallery-upload-card">
             <div class="gallery-thumbs-list" id="combo-gallery-list">
               <!-- Dynamically populated combo thumbnails -->
