@@ -1927,8 +1927,16 @@ window.AdminApp = window.AdminApp || {
         const safeComboId = this._esc(cb.id || '');
         const encodedComboId = encodeURIComponent(cb.id || '');
         const inStock = cb.inStock !== false;
-        const primaryImg = (Array.isArray(cb.images) && cb.images[0]) ? cb.images[0] : (cb.img || "product_flower_necklace.jpg");
-        const imgsArr = (Array.isArray(cb.images) && cb.images.length) ? cb.images : [primaryImg];
+        const normalized = (typeof DazzleStore.normalizeComboAsProduct === "function")
+          ? DazzleStore.normalizeComboAsProduct(cb)
+          : null;
+        const componentImgs = (normalized && Array.isArray(normalized.components))
+          ? normalized.components.map(c => c.img).filter(Boolean)
+          : [];
+        const primaryImg = (componentImgs[0]) || (Array.isArray(cb.images) && cb.images[0]) || cb.img || "product_flower_necklace.jpg";
+        const imgsArr = componentImgs.length
+          ? componentImgs
+          : ((Array.isArray(cb.images) && cb.images.length) ? cb.images : [primaryImg]);
         return `
         <div class="card" style="display:flex;flex-direction:column;justify-content:space-between">
           <div>
@@ -2045,6 +2053,21 @@ window.AdminApp = window.AdminApp || {
     ).join("");
   },
 
+  _getFirstProductImage(prod) {
+    if (!prod || typeof prod !== "object") return "";
+    let displayImg = typeof prod.img === "string" ? prod.img.trim() : "";
+    const isDefaultLocal = !displayImg || displayImg === "product_flower_necklace.jpg" || displayImg === "product_pearl_earrings.jpg";
+    if ((isDefaultLocal || !displayImg.startsWith("http")) && Array.isArray(prod.images) && prod.images.length) {
+      const cloudImg = prod.images.find(im => typeof im === "string" && /^https?:\/\//i.test(im.trim()));
+      if (cloudImg) {
+        displayImg = cloudImg.trim();
+      } else if (typeof prod.images[0] === "string" && prod.images[0].trim()) {
+        displayImg = prod.images[0].trim();
+      }
+    }
+    return displayImg;
+  },
+
   addSelectedProductToCombo() {
     const picker = document.getElementById("combo-product-picker");
     if (!picker || !picker.value) return;
@@ -2059,8 +2082,9 @@ window.AdminApp = window.AdminApp || {
     }
 
     if (!Array.isArray(this.currentComboGallery)) this.currentComboGallery = [];
-    if (prod.img && !this.currentComboGallery.includes(prod.img)) {
-      this.currentComboGallery.push(prod.img);
+    const firstProdImg = this._getFirstProductImage(prod);
+    if (firstProdImg && !this.currentComboGallery.includes(firstProdImg)) {
+      this.currentComboGallery.push(firstProdImg);
       this.renderComboGallery();
     }
 
@@ -2080,7 +2104,7 @@ window.AdminApp = window.AdminApp || {
     if (instockEl) instockEl.checked = true;
     const descEl = document.getElementById("combo-description");
     if (descEl) descEl.value = "";
-    this.currentComboGallery = ["product_flower_necklace.jpg", "product_pearl_earrings.jpg"];
+    this.currentComboGallery = [];
     this.populateComboProductPicker();
     this.renderComboGallery();
     document.getElementById("modal-combo").classList.add("open");

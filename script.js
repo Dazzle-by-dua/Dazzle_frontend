@@ -697,40 +697,96 @@ window.DazzleStore = window.DazzleStore || {
     const isNumeric = /^\d+$/.test(raw);
     return prods.find(p => String(p.id) === raw || (isNumeric && Number(p.id) === Number(raw)));
   },
-  _findMatchingProductForComboItem(itemName, preferredId = null) {
+  _getFirstProductImage(p) {
+    if (!p || typeof p !== "object") return "";
+    let displayImg = typeof p.img === "string" ? p.img.trim() : "";
+    const isDefaultLocal = !displayImg || displayImg === "product_flower_necklace.jpg" || displayImg === "product_pearl_earrings.jpg";
+    if ((isDefaultLocal || !displayImg.startsWith("http")) && Array.isArray(p.images) && p.images.length) {
+      const cloudImg = p.images.find(im => typeof im === "string" && /^https?:\/\//i.test(im.trim()));
+      if (cloudImg) {
+        displayImg = cloudImg.trim();
+      } else if (typeof p.images[0] === "string" && p.images[0].trim()) {
+        displayImg = p.images[0].trim();
+      }
+    }
+    return sanitizeUrl(displayImg, "");
+  },
+  _findMatchingProductForComboItem(itemName, preferredId = null, options = {}) {
+    const { allowPreferredWithoutNameCheck = true, excludedProductIds = null } = options;
     const prods = this.getProducts();
+    const norm = String(itemName || "").trim().toLowerCase();
+
+    // 1. Exact case-insensitive product name match always wins
+    if (norm) {
+      const exact = prods.find(p => String(p.name || "").trim().toLowerCase() === norm);
+      if (exact) return exact;
+    }
+
+    // 2. Check preferredId only when aligned or when the product name matches itemName
     if (preferredId !== null && preferredId !== undefined && preferredId !== "") {
       const byId = this.getProductById(preferredId);
-      if (byId) return byId;
+      if (byId) {
+        const byIdName = String(byId.name || "").trim().toLowerCase();
+        const isAlreadyExactElsewhere = byIdName !== norm && excludedProductIds && excludedProductIds.has(String(byId.id));
+        const nameRelated = !norm || byIdName === norm || (!isAlreadyExactElsewhere && norm.length >= 4 && (byIdName.includes(norm) || norm.includes(byIdName)));
+        if (allowPreferredWithoutNameCheck || nameRelated) {
+          return byId;
+        }
+      }
     }
-    const norm = String(itemName || "").trim().toLowerCase();
-    if (!norm) return null;
-    return prods.find(p => String(p.name || "").trim().toLowerCase() === norm)
-      || prods.find(p => {
-        const pn = String(p.name || "").trim().toLowerCase();
-        return pn && (pn.includes(norm) || norm.includes(pn));
-      })
-      || null;
+
+    // 3. Fuzzy substring fallback only for sufficiently specific names (>= 4 chars)
+    //    and skip products already explicitly included elsewhere in the combo
+    if (!norm || norm.length < 4) return null;
+    return prods.find(p => {
+      if (excludedProductIds && excludedProductIds.has(String(p.id))) return false;
+      const pn = String(p.name || "").trim().toLowerCase();
+      return pn && (pn.includes(norm) || norm.includes(pn));
+    }) || null;
   },
   resolveComboComponents(cb) {
     if (!cb || typeof cb !== "object") return [];
     const itemsList = Array.isArray(cb.items) ? cb.items : [];
     const rawImages = Array.isArray(cb.images) ? cb.images : [];
     const rawItemIds = Array.isArray(cb.itemIds) ? cb.itemIds : [];
+    const alignedIds = rawItemIds.length === itemsList.length;
+
+    // Collect IDs of products matched by exact name so generic text items don't duplicate them
+    const prods = this.getProducts();
+    const exactMatchedIds = new Set();
+    itemsList.forEach(itemName => {
+      const norm = String(itemName || "").trim().toLowerCase();
+      if (!norm) return;
+      const exact = prods.find(p => String(p.name || "").trim().toLowerCase() === norm);
+      if (exact && exact.id !== undefined && exact.id !== null) {
+        exactMatchedIds.add(String(exact.id));
+      }
+    });
+
+    const matchedList = itemsList.map((itemName, idx) =>
+      this._findMatchingProductForComboItem(itemName, rawItemIds[idx], {
+        allowPreferredWithoutNameCheck: alignedIds,
+        excludedProductIds: exactMatchedIds
+      })
+    );
+
+    const usedProductImages = new Set();
+    matchedList.forEach(m => {
+      if (m) {
+        const firstImg = this._getFirstProductImage(m);
+        if (firstImg) usedProductImages.add(firstImg);
+      }
+    });
+
     return itemsList.map((itemName, idx) => {
-      const matched = this._findMatchingProductForComboItem(itemName, rawItemIds[idx]);
-      const rawSlotImg = typeof rawImages[idx] === "string" ? rawImages[idx].trim() : "";
-      const isRemoteSlot = /^https?:\/\//i.test(rawSlotImg);
+      const matched = matchedList[idx];
+      const rawSlotImg = typeof rawImages[idx] === "string" ? sanitizeUrl(rawImages[idx].trim(), "") : "";
       let resolvedImg = "";
-      if (isRemoteSlot) {
-        resolvedImg = sanitizeUrl(rawSlotImg, "");
-      } else if (matched) {
-        const matchedCloud = (typeof matched.img === "string" && /^https?:\/\//i.test(matched.img.trim()))
-          ? matched.img.trim()
-          : ((Array.isArray(matched.images) ? matched.images.find(im => typeof im === "string" && /^https?:\/\//i.test(im.trim())) : "") || "");
-        resolvedImg = sanitizeUrl(matchedCloud || rawSlotImg || matched.img || "", "product_flower_necklace.jpg");
-      } else if (rawSlotImg) {
-        resolvedImg = sanitizeUrl(rawSlotImg, "product_flower_necklace.jpg");
+      if (matched) {
+        // Strictly use the 1st/primary image of the matched product
+        resolvedImg = this._getFirstProductImage(matched) || rawSlotImg || "product_flower_necklace.jpg";
+      } else if (rawSlotImg && !usedProductImages.has(rawSlotImg)) {
+        resolvedImg = rawSlotImg;
       }
       const isGiftPackaging = !matched && !resolvedImg && /gift|box|card|pouch|packaging/i.test(String(itemName || ""));
       return {
@@ -763,17 +819,9 @@ window.DazzleStore = window.DazzleStore || {
       const safe = sanitizeUrl(u, "");
       if (safe && !gallery.includes(safe)) gallery.push(safe);
     };
-    if (cb.img && /^https?:\/\//i.test(String(cb.img).trim())) {
-      addUniqueImg(cb.img);
-    }
-    components.forEach(c => { if (c.img) addUniqueImg(c.img); });
-    (Array.isArray(cb.images) ? cb.images : []).forEach((im, idx) => {
-      if ((typeof im === "string" && /^https?:\/\//i.test(im.trim())) || idx >= components.length) {
-        addUniqueImg(im);
-      }
-    });
-    if (cb.img) addUniqueImg(cb.img);
+    components.forEach(c => { if (c.img && !c.isGiftPackaging) addUniqueImg(c.img); });
     if (gallery.length === 0) {
+      if (cb.img) addUniqueImg(cb.img);
       (Array.isArray(cb.images) ? cb.images : []).forEach(addUniqueImg);
     }
     const mainImg = gallery[0] || sanitizeUrl(cb.img, "product_flower_necklace.jpg") || "product_flower_necklace.jpg";
