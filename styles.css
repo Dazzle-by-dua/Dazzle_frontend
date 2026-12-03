@@ -26,6 +26,8 @@ p{font-size:.95rem;color:var(--text-muted);}
 .btn-sm{padding:.6rem 1.4rem;font-size:.75rem;}
 .btn-icon{width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#FFFDF8;border:1px solid var(--gold);cursor:pointer;transition:all var(--transition);color:var(--text-dark);}
 .btn-icon:hover{border-color:var(--gold);background:var(--gold);color:#fff;}.btn-icon.active{background:var(--gold);border-color:var(--gold);color:#fff;}
+.btn-icon.wish-toggle:hover{border-color:#E53935;background:#FFF5F5;color:#E53935;}
+.btn-icon.wish-toggle.active,.btn-icon.wish-toggle.active:hover{background:#FFF5F5;border-color:#E53935;color:#D32F2F;}
 .section-tag{display:inline-block;font-size:.72rem;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--gold);margin-bottom:.75rem;}
 .section-title{margin-bottom:.75rem;}.section-subtitle{font-size:.95rem;color:var(--text-muted);max-width:560px;}
 .section-header-row{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:2.5rem;}
@@ -76,7 +78,7 @@ p{font-size:.95rem;color:var(--text-muted);}
 .product-img-wrap img{width:100%;height:100%;object-fit:cover;transition:transform .5s cubic-bezier(.4,0,.2,1);}
 .product-card:hover .product-img-wrap img{transform:scale(1.06);}
 .product-img-actions{position:absolute;top:1rem;right:1rem;display:flex;flex-direction:column;gap:.5rem;opacity:0;transform:translateX(10px);transition:all var(--transition);}
-.product-card:hover .product-img-actions{opacity:1;transform:translateX(0);}
+.product-card:hover .product-img-actions,.product-img-actions:has(.wish-toggle.active){opacity:1;transform:translateX(0);}
 .product-badges{position:absolute;top:1rem;left:1rem;display:flex;flex-direction:column;gap:.4rem;}
 .product-discount-tag{position:absolute;bottom:.75rem;left:.75rem;background:var(--gold);color:#fff;font-size:.7rem;font-weight:700;letter-spacing:.05em;padding:.22rem .65rem;border-radius:40px;box-shadow:0 2px 8px rgba(45,36,30,0.2);z-index:2;text-transform:uppercase;pointer-events:none;display:inline-flex;align-items:center;line-height:1.2;}
 .product-body{padding:1.25rem;}
@@ -407,8 +409,8 @@ a.combo-name:hover{color:var(--gold-light);}
 .detail-actions-row{display:flex;gap:.75rem;margin-bottom:2rem;flex-wrap:wrap;}
 .detail-actions-row .btn{flex:1;justify-content:center;padding:1rem 1.75rem;}
 .detail-wish-btn{width:52px;height:52px;border-radius:50%;border:1.5px solid var(--border);background:var(--white);display:flex;align-items:center;justify-content:center;font-size:1.2rem;color:var(--text-dark);cursor:pointer;transition:all var(--transition);flex-shrink:0;}
-.detail-wish-btn:hover{border-color:var(--gold);color:var(--gold);}
-.detail-wish-btn.active{background:var(--gold);border-color:var(--gold);color:#fff;}
+.detail-wish-btn:hover{border-color:#E53935;background:#FFF5F5;color:#E53935;}
+.detail-wish-btn.active,.detail-wish-btn.active:hover{background:#FFF5F5;border-color:#E53935;color:#D32F2F;}
 .detail-perks{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;padding:1.25rem 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);margin-bottom:2rem;}
 .detail-perk{display:flex;flex-direction:column;align-items:center;text-align:center;gap:.35rem;}
 .detail-perk-icon{font-size:1.2rem;color:var(--gold);}
@@ -605,7 +607,9 @@ a.combo-name:hover{color:var(--gold-light);}
   .product-badges .badge{padding:0.15rem 0.45rem;font-size:0.58rem;}
   .product-discount-tag{bottom:0.4rem;left:0.4rem;padding:0.15rem 0.45rem;font-size:0.58rem;}
   .product-img-actions{top:0.4rem;right:0.4rem;gap:0.25rem;opacity:1;transform:none;}
-  .product-img-actions .btn-icon{width:30px;height:30px;font-size:0.8rem;background:rgba(255,255,255,0.92);border:1px solid var(--border);}
+  .product-img-actions .btn-icon{width:30px;height:30px;font-size:0.85rem;background:rgba(255,255,255,0.94);border:1px solid var(--border);color:var(--text-dark);}
+  .product-img-actions .btn-icon.wish-toggle:hover{background:#FFF5F5;border-color:#E53935;color:#E53935;}
+  .product-img-actions .btn-icon.wish-toggle.active,.product-img-actions .btn-icon.wish-toggle.active:hover{background:#FFF5F5;border-color:#E53935;color:#D32F2F;}
 
   /* Product Details */
   .product-detail-layout{grid-template-columns:1fr;gap:1.25rem;}
