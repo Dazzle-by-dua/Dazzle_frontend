@@ -563,7 +563,9 @@ window.DazzleStore = window.DazzleStore || {
           window.location.replace("login.html?expired=1");
         }
       }
-      throw new Error(errorMsg);
+      const apiErr = new Error(errorMsg);
+      apiErr.status = res.status;
+      throw apiErr;
     }
     const jsonRes = await res.json();
     if (jsonRes && jsonRes.csrf_token) {
@@ -1008,12 +1010,13 @@ window.DazzleStore = window.DazzleStore || {
   },
   async verifyRazorpayPayment(paymentData) {
     const res = await this._api('/api/orders/razorpay/verify-payment', 'POST', paymentData);
-    try {
-      const live = await fetch(`${API_BASE_URL}/api/orders`, { credentials: "include" }).then(r => r.ok ? r.json() : null);
-      if (Array.isArray(live)) {
-        this.saveOrders(live);
-      }
-    } catch (e) {}
+    if (res && res.order) {
+      try {
+        const cur = this.getOrders().filter(o => o.id !== res.order.id);
+        cur.unshift(res.order);
+        this.saveOrders(cur);
+      } catch (e) {}
+    }
     return res;
   },
   async recordPaymentFailure(failureData) {
@@ -1022,8 +1025,9 @@ window.DazzleStore = window.DazzleStore || {
   async getRazorpayConfig() {
     return await this._api('/api/orders/razorpay/config', 'GET');
   },
-  async getPaymentStatus(orderId) {
-    return await this._api('/api/orders/' + encodeURIComponent(orderId) + '/payment-status', 'GET');
+  async getPaymentStatus(orderId, rzpOrderId = null) {
+    const qs = rzpOrderId ? `?rzp_order_id=${encodeURIComponent(rzpOrderId)}` : '';
+    return await this._api('/api/orders/' + encodeURIComponent(orderId) + '/payment-status' + qs, 'GET');
   },
   async updateOrderStatus(id, status) {
     const res = await this._api(`/api/orders/${id}/status`, 'PATCH', { status });

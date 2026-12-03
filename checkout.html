@@ -24,6 +24,11 @@
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<style>
+  @keyframes dazzleSpin {
+    to { transform: rotate(360deg); }
+  }
+</style>
 </head>
 <body>
 <!-- Announcement -->
@@ -97,6 +102,84 @@
 
 <section class="section" style="padding-top:3rem">
   <div class="container">
+
+    <!-- Verifying Payment Overlay -->
+    <div id="checkout-verifying-overlay" style="display:none;padding:3.5rem 1.5rem;text-align:center;background:#fff;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,0.06);border:1px solid rgba(212,175,124,0.3);max-width:580px;margin:2rem auto;">
+      <div style="width:48px;height:48px;border:3px solid rgba(197,168,128,0.25);border-top-color:var(--gold);border-radius:50%;margin:0 auto 1.25rem;animation:dazzleSpin 0.9s linear infinite;"></div>
+      <h3 style="font-family:'Playfair Display',serif;font-size:1.6rem;color:var(--text-dark);margin-bottom:0.5rem">Verifying Your Payment...</h3>
+      <p id="checkout-verifying-subtext" style="font-size:0.9rem;color:var(--text-muted);margin:0">Securely validating your transaction with Razorpay. Please do not close or refresh this page.</p>
+    </div>
+
+    <!-- Uncertain Verification / Network Retry State -->
+    <div id="checkout-uncertain-view" style="display:none;max-width:600px;margin:2rem auto 3rem;text-align:center;padding:2.25rem 1.5rem;background:#fff;border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,0.06);border:1px solid #fcd34d;">
+      <div style="width:60px;height:60px;background:#fef3c7;color:#b45309;font-size:1.6rem;line-height:60px;border-radius:50%;margin:0 auto 1rem;">
+        <i class="fa fa-hourglass-half"></i>
+      </div>
+      <h2 style="font-family:'Playfair Display',serif;font-size:1.75rem;color:var(--text-dark);margin-bottom:0.5rem">Payment Verification Pending</h2>
+      <p id="uncertain-payment-msg" style="font-size:0.92rem;color:var(--text-muted);margin-bottom:1.25rem;line-height:1.5">
+        We received your payment callback, but could not reach the server to confirm it due to a network interruption. Please do not place a duplicate order.
+      </p>
+      <div id="uncertain-payment-ref" style="display:none;background:#FAF8F5;border:1px solid #E2D1B8;border-radius:8px;padding:0.85rem 1rem;margin-bottom:1.5rem;font-size:0.82rem;color:var(--text-dark);font-family:monospace;text-align:left;"></div>
+      <div style="display:flex;gap:0.75rem;justify-content:center;flex-wrap:wrap;margin-bottom:1rem;">
+        <button type="button" id="btn-retry-verification" class="btn btn-gold" onclick="retryPendingVerification()" style="padding:0.75rem 1.5rem;">
+          <i class="fa fa-rotate-right" style="margin-right:6px"></i> Retry Verification
+        </button>
+        <button type="button" id="btn-check-order-status" class="btn btn-outline" onclick="recheckPendingOrderStatus()" style="padding:0.75rem 1.5rem;">
+          <i class="fa fa-search" style="margin-right:6px"></i> Check Payment Status
+        </button>
+      </div>
+      <button type="button" onclick="abandonUncertainVerification()" style="background:none;border:none;color:var(--text-muted);font-size:0.8rem;text-decoration:underline;cursor:pointer;padding:4px 8px;">
+        Return to Checkout Form
+      </button>
+    </div>
+
+    <!-- Dedicated In-Page Order Success State -->
+    <div id="checkout-success-view" style="display:none;max-width:650px;margin:1.5rem auto 3rem;text-align:center;padding:2.5rem 1.5rem;background:#fff;border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,0.06);border:1px solid rgba(212,175,124,0.35);">
+      <div style="width:64px;height:64px;background:#e6f4ea;color:#137333;font-size:2rem;line-height:64px;border-radius:50%;margin:0 auto 1.25rem;font-weight:bold;">✓</div>
+      <h2 style="font-family:'Playfair Display',serif;font-size:2rem;color:var(--text-dark);margin-bottom:0.5rem">Order Placed Successfully!</h2>
+      <p style="font-size:0.95rem;color:var(--text-muted);margin-bottom:1.5rem">Thank you for shopping with <strong>Dazzle by Dua</strong>. Your order is confirmed and being processed.</p>
+
+      <div style="background:rgba(212,175,124,0.08);padding:1.25rem 1.5rem;border-radius:8px;border:1px solid rgba(212,175,124,0.35);margin-bottom:1.75rem;text-align:left;font-size:0.9rem;line-height:1.5;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.85rem;padding-bottom:0.85rem;border-bottom:1px solid rgba(212,175,124,0.25);">
+          <div><strong style="color:var(--text-dark)">Order ID: </strong><span id="page-placed-order-id" style="font-weight:700;color:var(--gold);font-family:monospace;font-size:1.05rem">#DBD-2026-001</span></div>
+          <span id="page-placed-order-badge" class="badge" style="background:#e6f4ea;color:#137333;font-size:0.8rem;padding:3px 10px;border-radius:4px;font-weight:700">Paid</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;">
+          <span style="color:var(--text-muted)">Payment Status:</span>
+          <strong id="page-placed-order-status" style="color:#137333">Paid</strong>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;">
+          <span style="color:var(--text-muted)">Payment Method:</span>
+          <strong id="page-placed-order-method" style="color:var(--text-dark)">UPI</strong>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;">
+          <span style="color:var(--text-muted)">Amount Paid (INR):</span>
+          <strong id="page-placed-order-amount" style="color:var(--gold-dark, #8b6b23);font-size:1.12rem;font-weight:700">₹0</strong>
+        </div>
+        <div id="page-placed-customer-row" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;gap:0.5rem;flex-wrap:wrap;">
+          <span style="color:var(--text-muted)">Customer:</span>
+          <strong id="page-placed-customer-name" style="color:var(--text-dark)">Valued Customer</strong>
+        </div>
+        <div id="page-placed-date-row" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;">
+          <span style="color:var(--text-muted)">Order Date:</span>
+          <span id="page-placed-order-date" style="color:var(--text-dark);font-weight:600">Today</span>
+        </div>
+        <div id="page-placed-address-wrap" style="margin-bottom:0.75rem;display:none;">
+          <span style="color:var(--text-muted)">Delivery Address: </span>
+          <span id="page-placed-delivery-address" style="color:var(--text-dark)"></span>
+        </div>
+        <div id="page-placed-items-wrap" style="display:none;margin-top:0.75rem;">
+          <div style="font-weight:700;color:var(--text-dark);margin-bottom:0.35rem;font-size:0.8rem;text-transform:uppercase;letter-spacing:0.5px">Items Purchased:</div>
+          <div id="page-placed-order-items" style="max-height:180px;overflow-y:auto;border:1px solid #eee;border-radius:6px;background:#fff;padding:4px 10px;"></div>
+        </div>
+        <div id="page-placed-order-gateway" style="font-size:0.75rem;color:var(--text-muted);font-family:monospace;margin-top:0.75rem;padding-top:0.65rem;border-top:1px dashed rgba(212,175,124,0.3);display:none;"></div>
+      </div>
+
+      <div style="display:flex;gap:0.75rem;justify-content:center;flex-wrap:wrap">
+        <a href="shop.html" class="btn btn-outline" style="padding:0.75rem 1.5rem">Continue Shopping</a>
+        <a href="orders.html" class="btn btn-gold" style="padding:0.75rem 1.5rem">View My Orders &rarr;</a>
+      </div>
+    </div>
 
     <!-- Empty cart redirect -->
     <div id="checkout-empty" style="display:none" class="empty-state">
@@ -1261,23 +1344,257 @@ function clearPaymentAlert() {
   }
 }
 
-function renderCheckout() {
+const PENDING_RZP_STORAGE_KEY = 'dazzle_pending_rzp_order';
+const LAST_CONFIRMED_ORDER_KEY = 'dazzle_last_confirmed_order';
+const PENDING_RZP_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+
+let orderPlacedSuccessActive = false;
+let checkoutVerificationActive = false;
+let checkoutUncertainActive = false;
+let _verificationInFlight = null;
+
+function savePendingRazorpayContext(ctx) {
+  if (!ctx) return;
+  const safePayload = {
+    order_id: ctx.order_id || null,
+    razorpay_order_id: ctx.razorpay_order_id || null,
+    amount: ctx.amount ?? null,
+    total: ctx.total ?? null,
+    customer: ctx.customer || '',
+    address: ctx.address || '',
+    delivery: ctx.delivery ?? 0,
+    coupon: ctx.coupon || null,
+    cart: Array.isArray(ctx.cart) ? ctx.cart.map(it => ({
+      id: it.id,
+      name: it.name,
+      price: it.price,
+      qty: it.qty || 1,
+      variant: it.variant || null,
+      img: it.img || null
+    })) : [],
+    created_at: ctx.created_at || Date.now(),
+    pending_verification: ctx.pending_verification || null
+  };
+  const serialized = JSON.stringify(safePayload);
+  try { sessionStorage.setItem(PENDING_RZP_STORAGE_KEY, serialized); } catch (e) {}
+  try { localStorage.setItem(PENDING_RZP_STORAGE_KEY, serialized); } catch (e) {}
+}
+
+function loadPendingRazorpayContext() {
+  for (const store of [sessionStorage, localStorage]) {
+    try {
+      const raw = store.getItem(PENDING_RZP_STORAGE_KEY);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') continue;
+      if (parsed.created_at && (Date.now() - Number(parsed.created_at)) > PENDING_RZP_TTL_MS) {
+        clearPendingRazorpayContext();
+        return null;
+      }
+      if (parsed.razorpay_order_id || parsed.order_id || parsed.pending_verification) {
+        return parsed;
+      }
+    } catch (e) {}
+  }
+  return null;
+}
+
+function clearPendingRazorpayContext() {
+  try { sessionStorage.removeItem(PENDING_RZP_STORAGE_KEY); } catch (e) {}
+  try { localStorage.removeItem(PENDING_RZP_STORAGE_KEY); } catch (e) {}
+}
+
+function saveLastConfirmedOrder(order) {
+  if (!order || !order.id) return;
+  const safeConfirmed = {
+    id: order.id,
+    customer: order.customer || '',
+    address: order.address || '',
+    date: order.date || '',
+    items: Array.isArray(order.items) ? order.items : [],
+    total: order.total ?? 0,
+    paymentMethod: order.paymentMethod || 'UPI',
+    paymentStatus: order.paymentStatus || 'Paid',
+    paymentDetails: order.paymentDetails ? { method: order.paymentDetails.method || null } : null,
+    razorpay_payment_id: order.razorpay_payment_id || null,
+    razorpay_order_id: order.razorpay_order_id || null,
+    confirmed_at: Date.now()
+  };
+  try { sessionStorage.setItem(LAST_CONFIRMED_ORDER_KEY, JSON.stringify(safeConfirmed)); } catch (e) {}
+}
+
+function loadLastConfirmedOrder() {
+  try {
+    const raw = sessionStorage.getItem(LAST_CONFIRMED_ORDER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return (parsed && parsed.id) ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function clearLastConfirmedOrder() {
+  try { sessionStorage.removeItem(LAST_CONFIRMED_ORDER_KEY); } catch (e) {}
+}
+
+function cleanCheckoutQueryParams(orderSuccessId = null) {
+  try {
+    if (window.history && window.history.replaceState) {
+      const target = orderSuccessId
+        ? `${window.location.pathname}?order_success=${encodeURIComponent(orderSuccessId)}`
+        : window.location.pathname;
+      window.history.replaceState({}, document.title, target);
+    }
+  } catch (e) {}
+}
+
+function parseRazorpayCallbackParams() {
+  const merged = new URLSearchParams(window.location.search || '');
+  const hash = window.location.hash || '';
+  const qIdx = hash.indexOf('?');
+  if (qIdx !== -1) {
+    const hashParams = new URLSearchParams(hash.slice(qIdx + 1));
+    hashParams.forEach((v, k) => { if (!merged.has(k)) merged.set(k, v); });
+  } else if (hash.includes('razorpay_')) {
+    const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+    hashParams.forEach((v, k) => { if (!merged.has(k)) merged.set(k, v); });
+  }
+  return {
+    razorpay_payment_id: merged.get('razorpay_payment_id') || '',
+    razorpay_order_id: merged.get('razorpay_order_id') || '',
+    razorpay_signature: merged.get('razorpay_signature') || '',
+    order_id: merged.get('order_id') || '',
+    error_code: merged.get('error_code') || merged.get('error[code]') || '',
+    error_description: merged.get('error_description') || merged.get('error[description]') || '',
+    error_reason: merged.get('error_reason') || merged.get('error[reason]') || '',
+    order_success: merged.get('order_success') || ''
+  };
+}
+
+function isUncertainVerificationError(err) {
+  if (!err) return true;
+  if (typeof err.status !== 'number') return true; // Network failure / CORS / timeout
+  return err.status >= 500 || err.status === 408 || err.status === 429;
+}
+
+function formatPaymentMethodLabel(order, paymentInfo) {
+  const rawMethod = String(order?.paymentMethod || paymentInfo?.method || '').toLowerCase();
+  const gatewayMethod = String(order?.paymentDetails?.method || paymentInfo?.gateway_method || '').toLowerCase();
+  if (rawMethod.includes('cod') || rawMethod.includes('cash')) return 'Cash on Delivery';
+  if (gatewayMethod === 'upi' || rawMethod.includes('upi')) return 'UPI';
+  if (gatewayMethod === 'card' || rawMethod.includes('card')) return 'Credit / Debit Card';
+  if (gatewayMethod === 'netbanking' || rawMethod.includes('netbanking')) return 'Net Banking';
+  if (gatewayMethod === 'wallet' || rawMethod.includes('wallet')) return 'Wallet';
+  if (rawMethod.includes('razorpay')) return order.paymentMethod || 'Razorpay Online';
+  return order?.paymentMethod || 'UPI';
+}
+
+function formatInrAmount(amountVal) {
+  const num = Number(amountVal || 0);
+  if (!Number.isFinite(num)) return '₹0';
+  const opts = Number.isInteger(num)
+    ? { maximumFractionDigits: 0 }
+    : { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+  return '₹' + num.toLocaleString('en-IN', opts);
+}
+
+function showVerifyingOverlay(subtext = null) {
+  checkoutVerificationActive = true;
+  checkoutUncertainActive = false;
+  const overlay = document.getElementById('checkout-verifying-overlay');
+  const subEl = document.getElementById('checkout-verifying-subtext');
   const emptyEl = document.getElementById('checkout-empty');
   const contentEl = document.getElementById('checkout-content');
+  const uncertainEl = document.getElementById('checkout-uncertain-view');
+  const successEl = document.getElementById('checkout-success-view');
+
+  if (subEl && subtext) subEl.textContent = subtext;
+  if (emptyEl) emptyEl.style.display = 'none';
+  if (contentEl) contentEl.style.display = 'none';
+  if (uncertainEl) uncertainEl.style.display = 'none';
+  if (successEl) successEl.style.display = 'none';
+  if (overlay) overlay.style.display = 'block';
+}
+
+function hideVerifyingOverlay() {
+  checkoutVerificationActive = false;
+  const overlay = document.getElementById('checkout-verifying-overlay');
+  if (overlay) overlay.style.display = 'none';
+}
+
+function showUncertainVerificationView(pendingCtx, messageText = null) {
+  checkoutVerificationActive = false;
+  checkoutUncertainActive = true;
+  const overlay = document.getElementById('checkout-verifying-overlay');
+  const emptyEl = document.getElementById('checkout-empty');
+  const contentEl = document.getElementById('checkout-content');
+  const successEl = document.getElementById('checkout-success-view');
+  const uncertainEl = document.getElementById('checkout-uncertain-view');
+  const msgEl = document.getElementById('uncertain-payment-msg');
+  const refEl = document.getElementById('uncertain-payment-ref');
+  const retryVerifyBtn = document.getElementById('btn-retry-verification');
+
+  if (overlay) overlay.style.display = 'none';
+  if (emptyEl) emptyEl.style.display = 'none';
+  if (contentEl) contentEl.style.display = 'none';
+  if (successEl) successEl.style.display = 'none';
+
+  if (msgEl && messageText) {
+    msgEl.textContent = messageText;
+  }
+
+  const pv = pendingCtx?.pending_verification;
+  if (retryVerifyBtn) {
+    retryVerifyBtn.style.display = (pv && pv.razorpay_payment_id && pv.razorpay_signature) ? 'inline-flex' : 'none';
+  }
+
+  if (refEl) {
+    const parts = [];
+    if (pendingCtx?.order_id) parts.push(`Order ID: ${pendingCtx.order_id}`);
+    if (pv?.razorpay_order_id || pendingCtx?.razorpay_order_id) {
+      parts.push(`Razorpay Order: ${pv?.razorpay_order_id || pendingCtx.razorpay_order_id}`);
+    }
+    if (pv?.razorpay_payment_id) parts.push(`Payment ID: ${pv.razorpay_payment_id}`);
+    if (parts.length > 0) {
+      refEl.textContent = parts.join(' | ');
+      refEl.style.display = 'block';
+    } else {
+      refEl.style.display = 'none';
+    }
+  }
+
+  if (uncertainEl) {
+    uncertainEl.style.display = 'block';
+    window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+  }
+}
+
+function renderCheckout() {
+  if (orderPlacedSuccessActive || checkoutVerificationActive || checkoutUncertainActive) {
+    return;
+  }
+  const emptyEl = document.getElementById('checkout-empty');
+  const contentEl = document.getElementById('checkout-content');
+  const successView = document.getElementById('checkout-success-view');
+  const uncertainView = document.getElementById('checkout-uncertain-view');
   const itemsList = document.getElementById('checkout-items-list');
   const subtotalEl = document.getElementById('ch-subtotal');
   const totalEl = document.getElementById('ch-total');
   const deliveryEl = document.getElementById('ch-delivery');
   const badgeEl = document.getElementById('delivery-rate-badge');
 
+  if (successView) successView.style.display = 'none';
+  if (uncertainView) uncertainView.style.display = 'none';
+
   if (state.cart.length === 0) {
-    emptyEl.style.display = '';
-    contentEl.style.display = 'none';
+    if (emptyEl) emptyEl.style.display = '';
+    if (contentEl) contentEl.style.display = 'none';
     return;
   }
 
-  emptyEl.style.display = 'none';
-  contentEl.style.display = '';
+  if (emptyEl) emptyEl.style.display = 'none';
+  if (contentEl) contentEl.style.display = '';
 
   itemsList.innerHTML = state.cart.map(item => {
     const itemTotal = (Number(item.price) || 0) * (Number(item.qty) || 1);
@@ -1414,69 +1731,555 @@ function renderCheckout() {
   }
 }
 
-function showOrderSuccessModal({ orderId, customerName, address, dateStr, items, totalPaid, paymentMethod, paymentStatus, paymentId, rzpOrderId }) {
-  const idEl = document.getElementById('placed-order-id');
-  if (idEl) idEl.textContent = '#' + orderId;
+function displayOrderConfirmation(order, paymentInfo = {}) {
+  orderPlacedSuccessActive = true;
+  checkoutVerificationActive = false;
+  checkoutUncertainActive = false;
 
-  const badgeEl = document.getElementById('placed-order-badge');
-  if (badgeEl) {
-    const isPaid = (paymentStatus || '').toLowerCase() === 'paid';
-    badgeEl.textContent = isPaid ? 'PAID' : 'COD PENDING';
-    badgeEl.style.background = isPaid ? '#e6f4ea' : '#fef7e0';
-    badgeEl.style.color = isPaid ? '#137333' : '#b06000';
+  const orderId = order?.id || order?.order_id || paymentInfo?.order_id || 'DBD-2026';
+  const totalAmount = (order && order.total != null)
+    ? Number(order.total)
+    : (paymentInfo?.total != null ? Number(paymentInfo.total) : 0);
+  const formattedTotal = formatInrAmount(totalAmount);
+  const methodLabel = formatPaymentMethodLabel(order, paymentInfo);
+
+  const rawPayStatus = String(order?.paymentStatus || paymentInfo?.paymentStatus || (methodLabel === 'Cash on Delivery' ? 'Pending' : 'Paid'));
+  const isPaid = rawPayStatus.toLowerCase() === 'paid';
+  const statusDisplay = isPaid ? 'Paid' : 'Pending (COD)';
+  const badgeDisplay = isPaid ? 'Paid' : 'COD PENDING';
+
+  const customerName = order?.customer || paymentInfo?.customerName || 'Valued Customer';
+  const address = order?.address || paymentInfo?.address || '';
+  const dateStr = order?.date || paymentInfo?.dateStr || new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const items = Array.isArray(order?.items) && order.items.length > 0
+    ? order.items
+    : (Array.isArray(paymentInfo?.items) ? paymentInfo.items : []);
+  const rzpPayId = order?.razorpay_payment_id || paymentInfo?.razorpay_payment_id || paymentInfo?.paymentId || '';
+  const rzpOrderId = order?.razorpay_order_id || paymentInfo?.razorpay_order_id || paymentInfo?.rzpOrderId || '';
+
+  // Populate In-Page Success View
+  const pageOrderId = document.getElementById('page-placed-order-id');
+  if (pageOrderId) pageOrderId.textContent = '#' + orderId;
+
+  const pageBadge = document.getElementById('page-placed-order-badge');
+  if (pageBadge) {
+    pageBadge.textContent = badgeDisplay;
+    pageBadge.style.background = isPaid ? '#e6f4ea' : '#fef7e0';
+    pageBadge.style.color = isPaid ? '#137333' : '#b06000';
   }
 
-  const nameEl = document.getElementById('placed-customer-name');
-  if (nameEl) nameEl.textContent = customerName || 'Valued Customer';
-
-  const dateEl = document.getElementById('placed-order-date');
-  if (dateEl) dateEl.textContent = dateStr || new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-
-  const addrEl = document.getElementById('placed-delivery-address');
-  if (addrEl) addrEl.textContent = address || 'Delivery address provided';
-
-  const totalEl = document.getElementById('placed-order-total');
-  if (totalEl) totalEl.textContent = '₹' + Number(totalPaid || 0).toLocaleString();
-
-  const itemsEl = document.getElementById('placed-order-items');
-  if (itemsEl && Array.isArray(items)) {
-    itemsEl.innerHTML = items.map(it => `
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #f2f2f2;font-size:0.83rem">
-        <div><strong>${escapeHtml(it.name || 'Jewellery Item')}</strong> <span style="color:#777">&times; ${it.qty || 1}</span>${it.variant ? ` <span style="font-size:0.75rem;color:var(--gold);font-weight:600;">(${escapeHtml(it.variant)})</span>` : ''}</div>
-        <div style="font-weight:600;color:var(--text-dark)">₹${Number((it.price || 0) * (it.qty || 1)).toLocaleString()}</div>
-      </div>
-    `).join('');
+  const pageStatus = document.getElementById('page-placed-order-status');
+  if (pageStatus) {
+    pageStatus.textContent = statusDisplay;
+    pageStatus.style.color = isPaid ? '#137333' : '#b06000';
   }
 
-  const infoEl = document.getElementById('placed-order-payment-info');
-  if (infoEl) {
-    const isPaid = (paymentStatus || '').toLowerCase() === 'paid';
-    if (isPaid) {
-      infoEl.innerHTML = `
-        <div style="color:#137333;font-weight:600;display:flex;align-items:center;gap:6px">
-          <i class="fa fa-check-circle"></i> Payment Method: ${escapeHtml(paymentMethod || 'Razorpay Online')} &bull; Status: PAID
-        </div>
-        ${paymentId ? `<div style="font-size:0.75rem;color:var(--text-muted);font-family:monospace;margin-top:2px">Payment ID: ${escapeHtml(paymentId)} &bull; Order ID: ${escapeHtml(rzpOrderId || orderId)}</div>` : ''}
-      `;
+  const pageMethod = document.getElementById('page-placed-order-method');
+  if (pageMethod) pageMethod.textContent = methodLabel;
+
+  const pageAmount = document.getElementById('page-placed-order-amount');
+  if (pageAmount) pageAmount.textContent = formattedTotal;
+
+  const pageCustomer = document.getElementById('page-placed-customer-name');
+  if (pageCustomer) pageCustomer.textContent = customerName;
+
+  const pageDate = document.getElementById('page-placed-order-date');
+  if (pageDate) pageDate.textContent = dateStr;
+
+  const pageAddrWrap = document.getElementById('page-placed-address-wrap');
+  const pageAddr = document.getElementById('page-placed-delivery-address');
+  if (pageAddrWrap && pageAddr) {
+    if (address) {
+      pageAddr.textContent = address;
+      pageAddrWrap.style.display = 'block';
     } else {
-      infoEl.innerHTML = `
-        <div style="color:var(--text-dark);font-weight:600">
-          <i class="fa fa-truck"></i> Payment Method: Cash on Delivery
-        </div>
-        <div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px">
-          Please keep ₹${Number(totalPaid || 0).toLocaleString()} ready at delivery.
-        </div>
-      `;
+      pageAddrWrap.style.display = 'none';
     }
   }
 
-  const modal = document.getElementById('order-success-modal');
-  if (modal) {
-    window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
-    modal.classList.add('open');
+  const pageItemsWrap = document.getElementById('page-placed-items-wrap');
+  const pageItemsEl = document.getElementById('page-placed-order-items');
+  if (pageItemsWrap && pageItemsEl) {
+    if (items.length > 0) {
+      pageItemsEl.innerHTML = items.map(it => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #f2f2f2;font-size:0.83rem">
+          <div><strong>${escapeHtml(it.name || 'Jewellery Item')}</strong> <span style="color:#777">&times; ${Number(it.qty) || 1}</span>${it.variant ? ` <span style="font-size:0.75rem;color:var(--gold);font-weight:600;">(${escapeHtml(it.variant)})</span>` : ''}</div>
+          <div style="font-weight:600;color:var(--text-dark)">${formatInrAmount((Number(it.price) || 0) * (Number(it.qty) || 1))}</div>
+        </div>
+      `).join('');
+      pageItemsWrap.style.display = 'block';
+    } else {
+      pageItemsWrap.style.display = 'none';
+    }
   }
-  document.body.style.overflow = 'hidden';
+
+  const pageGateway = document.getElementById('page-placed-order-gateway');
+  if (pageGateway) {
+    if (rzpPayId || rzpOrderId) {
+      pageGateway.textContent = `Payment ID: ${rzpPayId || 'N/A'} | Razorpay Order: ${rzpOrderId || 'N/A'}`;
+      pageGateway.style.display = 'block';
+    } else {
+      pageGateway.style.display = 'none';
+    }
+  }
+
+  // Ensure modal is closed and body scrolling is normal, then show dedicated in-page success screen
+  const modal = document.getElementById('order-success-modal');
+  if (modal) modal.classList.remove('open');
+  document.body.style.overflow = '';
+
+  const overlay = document.getElementById('checkout-verifying-overlay');
+  if (overlay) overlay.style.display = 'none';
+  const uncertainEl = document.getElementById('checkout-uncertain-view');
+  if (uncertainEl) uncertainEl.style.display = 'none';
+  const emptyEl = document.getElementById('checkout-empty');
+  if (emptyEl) emptyEl.style.display = 'none';
+  const contentEl = document.getElementById('checkout-content');
+  if (contentEl) contentEl.style.display = 'none';
+  const successView = document.getElementById('checkout-success-view');
+  if (successView) {
+    successView.style.display = 'block';
+    window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+  }
 }
+
+function showOrderSuccessModal(params) {
+  displayOrderConfirmation({
+    id: params.orderId,
+    customer: params.customerName,
+    address: params.address,
+    date: params.dateStr,
+    items: params.items,
+    total: params.totalPaid,
+    paymentMethod: params.paymentMethod,
+    paymentStatus: params.paymentStatus,
+    razorpay_payment_id: params.paymentId,
+    razorpay_order_id: params.rzpOrderId
+  }, params);
+}
+
+function applyConfirmedOrderState(confirmedOrder, pendingContext = null, paymentResponse = null, options = {}) {
+  const { fireGa4 = true } = options;
+  const orderId = confirmedOrder.id;
+  const paidTotal = Number(confirmedOrder.total ?? (pendingContext?.amount ? pendingContext.amount / 100 : pendingContext?.total) ?? 0);
+  const orderItems = (Array.isArray(confirmedOrder.items) && confirmedOrder.items.length > 0)
+    ? confirmedOrder.items
+    : (Array.isArray(pendingContext?.cart) && pendingContext.cart.length > 0 ? pendingContext.cart : [...state.cart]);
+
+  if (!confirmedOrder.items || confirmedOrder.items.length === 0) {
+    confirmedOrder.items = orderItems;
+  }
+  if (!confirmedOrder.customer && pendingContext?.customer) {
+    confirmedOrder.customer = pendingContext.customer;
+  }
+  if (!confirmedOrder.address && pendingContext?.address) {
+    confirmedOrder.address = pendingContext.address;
+  }
+
+  // 1. Trigger GA4 purchase event (analytics.js also deduplicates by orderId in sessionStorage)
+  if (fireGa4 && typeof window.ga4Purchase === 'function') {
+    try {
+      window.ga4Purchase(
+        orderId,
+        paidTotal,
+        orderItems,
+        confirmedOrder.delivery_fee ?? pendingContext?.delivery ?? 0,
+        confirmedOrder.coupon_code ?? pendingContext?.coupon ?? null
+      );
+    } catch (e) {
+      console.warn('GA4 purchase event error:', e);
+    }
+  }
+
+  // 2. Clear cart & pending payment state ONLY after backend confirmation
+  clearCart();
+  appliedCoupon = null;
+  try { sessionStorage.removeItem('dazzle_checkout_coupon'); } catch (e) {}
+  clearPendingRazorpayContext();
+
+  // 3. Persist confirmed order summary for refresh-safe display & update URL cleanly
+  saveLastConfirmedOrder(confirmedOrder);
+  cleanCheckoutQueryParams(orderId);
+
+  try {
+    if (window.DazzleStore) {
+      const cur = DazzleStore.getOrders().filter(o => o.id !== orderId);
+      cur.unshift(confirmedOrder);
+      DazzleStore.saveOrders(cur);
+    }
+    const myOrders = JSON.parse(localStorage.getItem('dazzle_my_orders') || '[]');
+    if (!myOrders.includes(orderId)) {
+      myOrders.unshift(orderId);
+      localStorage.setItem('dazzle_my_orders', JSON.stringify(myOrders));
+    }
+  } catch (e) {}
+
+  // 4. Display in-page Order Placed Successfully screen immediately
+  displayOrderConfirmation(confirmedOrder, paymentResponse || {});
+  return confirmedOrder;
+}
+
+async function finalizeRazorpaySuccess(response, pendingContext) {
+  if (_verificationInFlight) {
+    return await _verificationInFlight;
+  }
+
+  const runVerification = async () => {
+    const rzpOrderId = response.razorpay_order_id || pendingContext?.razorpay_order_id;
+    const verifyRes = await DazzleStore.verifyRazorpayPayment({
+      order_id: pendingContext?.order_id || null,
+      razorpay_order_id: rzpOrderId,
+      razorpay_payment_id: response.razorpay_payment_id,
+      razorpay_signature: response.razorpay_signature
+    });
+
+    if (!verifyRes || !verifyRes.success) {
+      const err = new Error(verifyRes?.message || 'Server signature verification failed.');
+      err.status = 400;
+      throw err;
+    }
+
+    const confirmedOrder = verifyRes.order || {
+      id: pendingContext?.order_id || rzpOrderId,
+      customer: pendingContext?.customer || 'Valued Customer',
+      address: pendingContext?.address || '',
+      items: pendingContext?.cart || [...state.cart],
+      total: (pendingContext?.amount ? pendingContext.amount / 100 : pendingContext?.total) || 0,
+      paymentStatus: 'Paid',
+      paymentMethod: 'Razorpay (UPI)',
+      razorpay_payment_id: response.razorpay_payment_id,
+      razorpay_order_id: rzpOrderId
+    };
+
+    return applyConfirmedOrderState(confirmedOrder, pendingContext, response, { fireGa4: true });
+  };
+
+  _verificationInFlight = runVerification();
+  try {
+    return await _verificationInFlight;
+  } finally {
+    _verificationInFlight = null;
+  }
+}
+
+function preserveUncertainVerification(response, pendingContext, errMessage = null) {
+  const baseCtx = pendingContext || {
+    order_id: null,
+    razorpay_order_id: response.razorpay_order_id || null,
+    cart: [...state.cart],
+    created_at: Date.now()
+  };
+  baseCtx.razorpay_order_id = baseCtx.razorpay_order_id || response.razorpay_order_id || null;
+  baseCtx.pending_verification = {
+    razorpay_order_id: baseCtx.razorpay_order_id,
+    razorpay_payment_id: response.razorpay_payment_id,
+    razorpay_signature: response.razorpay_signature,
+    failed_at: Date.now()
+  };
+  savePendingRazorpayContext(baseCtx);
+  cleanCheckoutQueryParams(null);
+  showUncertainVerificationView(
+    baseCtx,
+    errMessage || 'We received your payment callback, but could not confirm it with our server due to a connection interruption. Your cart is safe — please retry verification below instead of placing a new order.'
+  );
+}
+
+async function handleRazorpayRedirectCallback(cbParams) {
+  const {
+    razorpay_payment_id: rzpPaymentId,
+    razorpay_order_id: rzpOrderId,
+    razorpay_signature: rzpSignature,
+    order_id: urlOrderId,
+    error_code: errorCode,
+    error_description: errorDesc,
+    error_reason: errorReason
+  } = cbParams;
+
+  let pendingContext = loadPendingRazorpayContext();
+  if (!pendingContext && urlOrderId) {
+    pendingContext = {
+      order_id: urlOrderId,
+      razorpay_order_id: rzpOrderId || null,
+      cart: [...state.cart],
+      created_at: Date.now()
+    };
+  } else if (pendingContext && urlOrderId && !pendingContext.order_id) {
+    pendingContext.order_id = urlOrderId;
+  }
+
+  // Case 1: Failure or Cancellation in Redirect
+  if (errorCode || errorDesc || errorReason) {
+    cleanCheckoutQueryParams(null);
+
+    try {
+      if (pendingContext?.order_id || rzpOrderId || pendingContext?.razorpay_order_id) {
+        await DazzleStore.recordPaymentFailure({
+          order_id: pendingContext?.order_id || null,
+          razorpay_order_id: rzpOrderId || pendingContext?.razorpay_order_id || null,
+          razorpay_payment_id: rzpPaymentId || null,
+          error_code: errorCode || null,
+          error_description: errorDesc || null,
+          error_reason: errorReason || 'Payment cancelled by user'
+        });
+      }
+    } catch (e) {}
+
+    clearPendingRazorpayContext();
+    hideVerifyingOverlay();
+    renderCheckout();
+    const reasonText = errorDesc || errorReason || errorCode || 'Payment was not completed.';
+    showPaymentAlert(`Payment was cancelled or unsuccessful: ${reasonText} Your cart is preserved, so you can retry anytime.`, 'warning');
+    return;
+  }
+
+  // Case 2: Successful Payment Redirect Parameters
+  const resolvedRzpOrderId = rzpOrderId || pendingContext?.razorpay_order_id || '';
+  if (rzpPaymentId && rzpSignature && resolvedRzpOrderId) {
+    showVerifyingOverlay('Securely validating your UPI / online payment with Razorpay. Please do not close or refresh this page.');
+
+    const responseObj = {
+      razorpay_payment_id: rzpPaymentId,
+      razorpay_order_id: resolvedRzpOrderId,
+      razorpay_signature: rzpSignature
+    };
+
+    try {
+      await finalizeRazorpaySuccess(responseObj, pendingContext);
+    } catch (err) {
+      console.error('Redirect payment verification error:', err);
+      hideVerifyingOverlay();
+
+      if (isUncertainVerificationError(err)) {
+        preserveUncertainVerification(responseObj, pendingContext);
+        return;
+      }
+
+      // Authoritative 4xx rejection (e.g. invalid signature, amount mismatch)
+      cleanCheckoutQueryParams(null);
+      clearPendingRazorpayContext();
+      renderCheckout();
+      showPaymentAlert(
+        `Payment verification failed: ${err.message || 'Verification rejected'}. Your items remain in your cart. If your account was debited, please contact support with Payment ID: ${rzpPaymentId}`,
+        'danger'
+      );
+      const submitBtn = document.getElementById('place-order-btn');
+      const btnText = document.getElementById('place-order-btn-text');
+      const icon = document.getElementById('place-order-icon');
+      if (submitBtn) submitBtn.disabled = false;
+      if (icon) icon.className = 'fa fa-redo';
+      if (btnText) btnText.textContent = 'Retry Payment';
+    }
+  }
+}
+
+async function handlePendingOrderRecovery(pendingContext) {
+  if (!pendingContext) return false;
+
+  // Case A: Previous verification callback had a network failure -> retry verification automatically
+  if (pendingContext.pending_verification && pendingContext.pending_verification.razorpay_payment_id && pendingContext.pending_verification.razorpay_signature) {
+    showVerifyingOverlay('Resuming payment verification with our server...');
+    try {
+      await finalizeRazorpaySuccess(pendingContext.pending_verification, pendingContext);
+      return true;
+    } catch (err) {
+      hideVerifyingOverlay();
+      if (isUncertainVerificationError(err)) {
+        showUncertainVerificationView(pendingContext);
+        return true;
+      }
+      clearPendingRazorpayContext();
+      renderCheckout();
+      showPaymentAlert(`Payment verification failed: ${err.message || 'Verification rejected'}. Your cart is preserved so you can retry.`, 'danger');
+      return true;
+    }
+  }
+
+  // Case B: Mobile browser reloaded checkout.html without query params after returning from UPI app
+  const lookupId = pendingContext.order_id || pendingContext.razorpay_order_id;
+  if (!lookupId) return false;
+
+  showVerifyingOverlay('Checking your recent payment status with our server...');
+  try {
+    const statusRes = await DazzleStore.getPaymentStatus(lookupId, pendingContext.razorpay_order_id);
+    const payStatus = String(statusRes?.paymentStatus || '').toLowerCase();
+
+    if (payStatus === 'paid') {
+      const confirmedOrder = statusRes.order || {
+        id: statusRes.order_id || statusRes.id || pendingContext.order_id,
+        customer: pendingContext.customer || 'Valued Customer',
+        address: pendingContext.address || '',
+        items: pendingContext.cart || [...state.cart],
+        total: statusRes.total ?? pendingContext.total ?? 0,
+        paymentStatus: 'Paid',
+        paymentMethod: statusRes.paymentMethod || 'Razorpay (UPI)',
+        razorpay_payment_id: statusRes.razorpay_payment_id || null,
+        razorpay_order_id: statusRes.razorpay_order_id || pendingContext.razorpay_order_id
+      };
+      applyConfirmedOrderState(confirmedOrder, pendingContext, statusRes, { fireGa4: true });
+      return true;
+    }
+
+    if (payStatus === 'failed') {
+      clearPendingRazorpayContext();
+      hideVerifyingOverlay();
+      renderCheckout();
+      showPaymentAlert('Your previous payment attempt was cancelled or failed. Your cart is preserved — you can retry payment anytime.', 'warning');
+      return true;
+    }
+
+    // Still Pending (customer may have exited before paying, or UPI settlement is still in progress)
+    hideVerifyingOverlay();
+    renderCheckout();
+    showPendingCheckAlert(pendingContext);
+    return true;
+  } catch (err) {
+    hideVerifyingOverlay();
+    if (isUncertainVerificationError(err)) {
+      showUncertainVerificationView(
+        pendingContext,
+        'We detected an in-progress payment, but could not reach the server to verify its status. Please check status below before placing another order.'
+      );
+      return true;
+    }
+    clearPendingRazorpayContext();
+    renderCheckout();
+    return false;
+  }
+}
+
+function showPendingCheckAlert(pendingContext) {
+  const alertEl = document.getElementById('payment-alert');
+  if (!alertEl) return;
+  alertEl.style.display = 'block';
+  alertEl.style.background = '#fef3c7';
+  alertEl.style.border = '1px solid #fcd34d';
+  alertEl.style.color = '#92400e';
+  alertEl.textContent = '';
+
+  const ic = document.createElement('i');
+  ic.className = 'fa fa-info-circle';
+  ic.style.marginRight = '6px';
+  alertEl.appendChild(ic);
+
+  const ordLabel = pendingContext?.order_id ? `Order #${pendingContext.order_id}` : 'your recent order';
+  alertEl.appendChild(document.createTextNode(
+    `Payment for ${ordLabel} is still pending confirmation. If you already completed payment in your UPI app, click "Check Payment Status" below — otherwise you can retry payment safely.`
+  ));
+
+  const actionsWrap = document.createElement('div');
+  actionsWrap.style.cssText = 'margin-top:0.65rem;display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;';
+
+  const checkBtn = document.createElement('button');
+  checkBtn.type = 'button';
+  checkBtn.className = 'btn btn-gold btn-sm';
+  checkBtn.textContent = 'Check Payment Status';
+  checkBtn.addEventListener('click', () => recheckPendingOrderStatus());
+
+  const dismissBtn = document.createElement('button');
+  dismissBtn.type = 'button';
+  dismissBtn.className = 'btn btn-outline btn-sm';
+  dismissBtn.textContent = 'Dismiss';
+  dismissBtn.addEventListener('click', () => {
+    clearPendingRazorpayContext();
+    clearPaymentAlert();
+  });
+
+  actionsWrap.appendChild(checkBtn);
+  actionsWrap.appendChild(dismissBtn);
+  alertEl.appendChild(actionsWrap);
+}
+
+async function retryPendingVerification() {
+  const pendingContext = loadPendingRazorpayContext();
+  if (!pendingContext || !pendingContext.pending_verification) {
+    await recheckPendingOrderStatus();
+    return;
+  }
+
+  showVerifyingOverlay('Retrying payment verification with our server...');
+  try {
+    await finalizeRazorpaySuccess(pendingContext.pending_verification, pendingContext);
+  } catch (err) {
+    hideVerifyingOverlay();
+    if (isUncertainVerificationError(err)) {
+      showUncertainVerificationView(
+        pendingContext,
+        'Still unable to reach the verification server. Please check your internet connection and try again.'
+      );
+      return;
+    }
+    clearPendingRazorpayContext();
+    renderCheckout();
+    showPaymentAlert(`Payment verification failed: ${err.message || 'Verification rejected'}. Your cart is preserved so you can retry.`, 'danger');
+  }
+}
+window.retryPendingVerification = retryPendingVerification;
+
+async function recheckPendingOrderStatus() {
+  const pendingContext = loadPendingRazorpayContext();
+  if (!pendingContext) {
+    checkoutUncertainActive = false;
+    renderCheckout();
+    return;
+  }
+
+  const lookupId = pendingContext.order_id || pendingContext.razorpay_order_id;
+  if (!lookupId) {
+    checkoutUncertainActive = false;
+    renderCheckout();
+    return;
+  }
+
+  showVerifyingOverlay('Checking payment confirmation with Razorpay...');
+  try {
+    const statusRes = await DazzleStore.getPaymentStatus(lookupId, pendingContext.razorpay_order_id);
+    const payStatus = String(statusRes?.paymentStatus || '').toLowerCase();
+
+    if (payStatus === 'paid') {
+      const confirmedOrder = statusRes.order || {
+        id: statusRes.order_id || statusRes.id || pendingContext.order_id,
+        customer: pendingContext.customer || 'Valued Customer',
+        address: pendingContext.address || '',
+        items: pendingContext.cart || [...state.cart],
+        total: statusRes.total ?? pendingContext.total ?? 0,
+        paymentStatus: 'Paid',
+        paymentMethod: statusRes.paymentMethod || 'Razorpay (UPI)',
+        razorpay_payment_id: statusRes.razorpay_payment_id || null,
+        razorpay_order_id: statusRes.razorpay_order_id || pendingContext.razorpay_order_id
+      };
+      applyConfirmedOrderState(confirmedOrder, pendingContext, statusRes, { fireGa4: true });
+    } else if (payStatus === 'failed') {
+      clearPendingRazorpayContext();
+      hideVerifyingOverlay();
+      checkoutUncertainActive = false;
+      renderCheckout();
+      showPaymentAlert('Payment failed or was cancelled. Your cart is preserved — you can retry payment now.', 'warning');
+    } else {
+      hideVerifyingOverlay();
+      showUncertainVerificationView(
+        pendingContext,
+        'Payment is still showing as pending at the gateway. If money was debited in your UPI app, please wait a few seconds and click "Check Payment Status" again.'
+      );
+    }
+  } catch (err) {
+    hideVerifyingOverlay();
+    showUncertainVerificationView(
+      pendingContext,
+      'Unable to contact server right now. Please check your connection and try again.'
+    );
+  }
+}
+window.recheckPendingOrderStatus = recheckPendingOrderStatus;
+
+function abandonUncertainVerification() {
+  clearPendingRazorpayContext();
+  checkoutUncertainActive = false;
+  checkoutVerificationActive = false;
+  cleanCheckoutQueryParams(null);
+  renderCheckout();
+  showPaymentAlert('Returned to checkout. Your cart items are still saved.', 'warning');
+}
+window.abandonUncertainVerification = abandonUncertainVerification;
 
 async function handlePlaceOrder(e) {
   e.preventDefault();
@@ -1556,6 +2359,21 @@ async function handlePlaceOrder(e) {
         throw new Error(rzpData?.detail || 'Failed to initialize Razorpay order.');
       }
 
+      // Persist non-sensitive pending order context BEFORE opening Razorpay
+      const pendingContext = {
+        order_id: rzpData.order_id,
+        razorpay_order_id: rzpData.razorpay_order_id,
+        amount: rzpData.amount,
+        total: rzpData.total ?? total,
+        customer: name,
+        address: fullAddress,
+        delivery: delivery,
+        coupon: appliedCoupon ? appliedCoupon.code : null,
+        cart: [...state.cart],
+        created_at: Date.now()
+      };
+      savePendingRazorpayContext(pendingContext);
+
       if (btnText) btnText.innerHTML = 'Awaiting Payment in Razorpay Popup...';
 
       // 2. Configure Razorpay Standard Checkout
@@ -1577,68 +2395,18 @@ async function handlePlaceOrder(e) {
         },
         handler: async function (response) {
           if (btnText) btnText.innerHTML = 'Verifying Payment Signature with Server...';
+          showVerifyingOverlay('Verifying your payment signature with our server...');
 
           try {
-            const verifyRes = await DazzleStore.verifyRazorpayPayment({
-              order_id: rzpData.order_id,
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature
-            });
-
-            if (verifyRes && verifyRes.success) {
-              const finalPaidTotal = (rzpData && rzpData.amount) ? (rzpData.amount / 100) : total;
-              const savedOrderItems = [...state.cart];
-
-              // Trigger GA4 purchase event immediately after verified payment
-              if (typeof window.ga4Purchase === 'function') {
-                try {
-                  window.ga4Purchase(
-                    rzpData.order_id,
-                    finalPaidTotal,
-                    savedOrderItems,
-                    delivery,
-                    appliedCoupon ? appliedCoupon.code : null
-                  );
-                } catch (e) {
-                  console.warn('GA4 purchase event error:', e);
-                }
-              }
-
-              clearCart();
-              appliedCoupon = null;
-              try { sessionStorage.removeItem('dazzle_checkout_coupon'); } catch(e) {}
-              if (verifyRes.order && window.DazzleStore) {
-                const cur = DazzleStore.getOrders().filter(o => o.id !== verifyRes.order.id);
-                cur.unshift(verifyRes.order);
-                DazzleStore.saveOrders(cur);
-              }
-
-              try {
-                const myOrders = JSON.parse(localStorage.getItem('dazzle_my_orders') || '[]');
-                if (!myOrders.includes(rzpData.order_id)) {
-                  myOrders.unshift(rzpData.order_id);
-                  localStorage.setItem('dazzle_my_orders', JSON.stringify(myOrders));
-                }
-              } catch(e) {}
-
-              showOrderSuccessModal({
-                orderId: rzpData.order_id,
-                customerName: name,
-                address: fullAddress,
-                dateStr: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
-                items: savedOrderItems,
-                totalPaid: finalPaidTotal,
-                paymentMethod: 'UPI / Razorpay Online',
-                paymentStatus: 'PAID',
-                paymentId: response.razorpay_payment_id,
-                rzpOrderId: response.razorpay_order_id
-              });
-            } else {
-              throw new Error(verifyRes?.message || 'Server signature verification failed.');
-            }
+            await finalizeRazorpaySuccess(response, pendingContext);
           } catch (err) {
             console.error('Signature verification error:', err);
+            hideVerifyingOverlay();
+            if (isUncertainVerificationError(err)) {
+              preserveUncertainVerification(response, pendingContext);
+              return;
+            }
+            clearPendingRazorpayContext();
             showPaymentAlert(`Payment verification failed: ${err.message || 'Signature mismatch'}. Please contact support with Payment ID: ${response.razorpay_payment_id}`, 'danger');
             if (submitBtn) submitBtn.disabled = false;
             if (icon) icon.className = 'fa fa-redo';
@@ -1647,6 +2415,8 @@ async function handlePlaceOrder(e) {
         },
         modal: {
           ondismiss: async function () {
+            if (orderPlacedSuccessActive || checkoutVerificationActive || checkoutUncertainActive) return;
+            clearPendingRazorpayContext();
             showPaymentAlert('Payment was cancelled. Your items remain saved in your cart. You can retry whenever you are ready.', 'warning');
             if (submitBtn) submitBtn.disabled = false;
             if (icon) icon.className = 'fa fa-redo';
@@ -1658,7 +2428,7 @@ async function handlePlaceOrder(e) {
                 razorpay_order_id: rzpData.razorpay_order_id,
                 error_reason: 'Payment cancelled by user'
               });
-            } catch(e) {}
+            } catch (e) {}
           }
         }
       };
@@ -1669,6 +2439,7 @@ async function handlePlaceOrder(e) {
       const rzpInstance = new Razorpay(options);
 
       rzpInstance.on('payment.failed', async function (response) {
+        clearPendingRazorpayContext();
         const failErr = response.error || {};
         const reason = failErr.description || failErr.reason || 'Payment failed';
         showPaymentAlert(`Payment Failed: ${reason}. Please retry or choose another payment method.`, 'danger');
@@ -1686,7 +2457,7 @@ async function handlePlaceOrder(e) {
             error_description: reason,
             error_reason: failErr.reason
           });
-        } catch(e) {}
+        } catch (e) {}
       });
 
       rzpInstance.open();
@@ -1730,51 +2501,26 @@ async function handlePlaceOrder(e) {
         items: [...state.cart]
       });
 
-      const finalId = (newOrder && newOrder.id) ? newOrder.id : orderId;
-
-      // Trigger GA4 purchase event immediately after verified COD order creation
-      if (typeof window.ga4Purchase === 'function') {
-        try {
-          window.ga4Purchase(
-            finalId,
-            total,
-            [...state.cart],
-            delivery,
-            appliedCoupon ? appliedCoupon.code : null
-          );
-        } catch (e) {
-          console.warn('GA4 purchase event error:', e);
-        }
-      }
-
-      if (newOrder && newOrder.id && window.DazzleStore) {
-        const cur = DazzleStore.getOrders().filter(o => o.id !== newOrder.id);
-        cur.unshift(newOrder);
-        DazzleStore.saveOrders(cur);
-      }
-
-      try {
-        const myOrders = JSON.parse(localStorage.getItem('dazzle_my_orders') || '[]');
-        if (!myOrders.includes(finalId)) {
-          myOrders.unshift(finalId);
-          localStorage.setItem('dazzle_my_orders', JSON.stringify(myOrders));
-        }
-      } catch (e) {}
-
-      showOrderSuccessModal({
-        orderId: finalId,
-        customerName: name,
+      const finalOrder = (newOrder && newOrder.id) ? newOrder : {
+        id: orderId,
+        customer: name,
         address: fullAddress,
-        dateStr: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
+        date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
         items: [...state.cart],
-        totalPaid: total,
+        total: total,
+        delivery_fee: delivery,
+        coupon_code: appliedCoupon ? appliedCoupon.code : null,
         paymentMethod: 'Cash on Delivery',
-        paymentStatus: 'COD PENDING'
-      });
+        paymentStatus: 'Pending'
+      };
 
-      clearCart();
-      appliedCoupon = null;
-      try { sessionStorage.removeItem('dazzle_checkout_coupon'); } catch(e) {}
+      applyConfirmedOrderState(finalOrder, {
+        customer: name,
+        address: fullAddress,
+        delivery: delivery,
+        coupon: appliedCoupon ? appliedCoupon.code : null,
+        cart: [...state.cart]
+      }, null, { fireGa4: true });
 
     } catch (err) {
       console.error('Order error:', err);
@@ -1792,7 +2538,9 @@ function closeOrderModal() {
   if (modal) {
     modal.classList.remove('open');
     document.body.style.overflow = '';
-    renderCheckout();
+    if (!orderPlacedSuccessActive && !checkoutVerificationActive && !checkoutUncertainActive) {
+      renderCheckout();
+    }
   }
 }
 window.closeOrderModal = closeOrderModal;
@@ -1813,7 +2561,7 @@ if (availableCouponsModalEl) {
   });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   try {
     const custSess = sessionStorage.getItem("dazzle_customer_session") || localStorage.getItem("dazzle_customer_session");
     if (custSess) {
@@ -1829,7 +2577,54 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
   } catch (e) {}
-  renderCheckout();
+
+  // 1. Inspect URL & recovery storage BEFORE normal checkout rendering
+  const cbParams = parseRazorpayCallbackParams();
+  const hasRzpRedirectParams = Boolean(
+    cbParams.razorpay_payment_id ||
+    cbParams.razorpay_order_id ||
+    cbParams.error_code ||
+    cbParams.error_description ||
+    cbParams.error_reason
+  );
+
+  let handledSpecialFlow = false;
+
+  if (hasRzpRedirectParams) {
+    handledSpecialFlow = true;
+    await handleRazorpayRedirectCallback(cbParams);
+  } else {
+    const pendingContext = loadPendingRazorpayContext();
+    if (pendingContext) {
+      handledSpecialFlow = await handlePendingOrderRecovery(pendingContext);
+    } else if (cbParams.order_success) {
+      const lastConfirmed = loadLastConfirmedOrder();
+      if (lastConfirmed && lastConfirmed.id === cbParams.order_success) {
+        handledSpecialFlow = true;
+        displayOrderConfirmation(lastConfirmed);
+      } else if (window.DazzleStore) {
+        const storedMatch = DazzleStore.getOrders().find(o => o.id === cbParams.order_success);
+        if (storedMatch) {
+          handledSpecialFlow = true;
+          displayOrderConfirmation(storedMatch);
+        }
+      }
+    } else if (state.cart.length === 0) {
+      const lastConfirmed = loadLastConfirmedOrder();
+      if (lastConfirmed) {
+        handledSpecialFlow = true;
+        displayOrderConfirmation(lastConfirmed);
+      }
+    } else {
+      // Customer has a new active cart and no pending/callback state -> clear old confirmation notice
+      clearLastConfirmedOrder();
+    }
+  }
+
+  if (!handledSpecialFlow) {
+    renderCheckout();
+  }
+
   updateAvailableCouponsBanner();
   const cityInput = document.getElementById('ch-city');
   const stateInput = document.getElementById('ch-state');
@@ -1853,96 +2648,99 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Restore and revalidate saved coupon from sessionStorage
-  try {
-    const savedCoupon = sessionStorage.getItem('dazzle_checkout_coupon');
-    if (savedCoupon) {
-      const code = savedCoupon.trim().toUpperCase();
-      const subtotal = getCartSubtotal();
-      const city = document.getElementById('ch-city')?.value?.trim() || '';
-      const stateVal = document.getElementById('ch-state')?.value?.trim() || '';
-      const rateInfo = calculateDeliveryRate(city, stateVal);
-      const deliveryFee = rateInfo.valid ? rateInfo.fee : 0;
+  // Restore and revalidate saved coupon from sessionStorage only if normal checkout is active
+  if (!orderPlacedSuccessActive && !checkoutVerificationActive && !checkoutUncertainActive) {
+    try {
+      const savedCoupon = sessionStorage.getItem('dazzle_checkout_coupon');
+      if (savedCoupon) {
+        const code = savedCoupon.trim().toUpperCase();
+        const subtotal = getCartSubtotal();
+        const city = document.getElementById('ch-city')?.value?.trim() || '';
+        const stateVal = document.getElementById('ch-state')?.value?.trim() || '';
+        const rateInfo = calculateDeliveryRate(city, stateVal);
+        const deliveryFee = rateInfo.valid ? rateInfo.fee : 0;
 
-      (async () => {
-        try {
-          let res = null;
-          if (window.DazzleStore && typeof window.DazzleStore.validateCoupon === 'function') {
-            res = await window.DazzleStore.validateCoupon({
-              code,
-              orderTotal: subtotal,
-              deliveryFee,
-              city,
-              state: stateVal
-            });
-          } else {
-            const baseUrl = (typeof API_BASE_URL !== 'undefined') ? API_BASE_URL : 'https://dazzle-backend-69un.onrender.com';
-            const r = await fetch(`${baseUrl}/api/offers/coupons/validate`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ code, orderTotal: subtotal, deliveryFee, city, state: stateVal })
-            });
-            res = await r.json();
-          }
+        (async () => {
+          if (orderPlacedSuccessActive || checkoutVerificationActive || checkoutUncertainActive) return;
+          try {
+            let res = null;
+            if (window.DazzleStore && typeof window.DazzleStore.validateCoupon === 'function') {
+              res = await window.DazzleStore.validateCoupon({
+                code,
+                orderTotal: subtotal,
+                deliveryFee,
+                city,
+                state: stateVal
+              });
+            } else {
+              const baseUrl = (typeof API_BASE_URL !== 'undefined') ? API_BASE_URL : 'https://dazzle-backend-69un.onrender.com';
+              const r = await fetch(`${baseUrl}/api/offers/coupons/validate`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ code, orderTotal: subtotal, deliveryFee, city, state: stateVal })
+              });
+              res = await r.json();
+            }
 
-          if (res && res.valid) {
-            appliedCoupon = {
-              code: code,
-              type: res.discountType || res.coupon?.type || (code === 'FREEDEL' ? 'free_delivery' : 'percent'),
-              discountPercent: Number(res.coupon?.discount || 0),
-              discountAmount: Number(res.discountAmount || 0),
-              deliveryDiscount: Number(res.deliveryDiscount || 0),
-              freeShipping: Boolean(res.freeShipping || code === 'FREEDEL' || res.discountType === 'free_delivery' || res.discountType === 'free_shipping'),
-              minOrder: Number(res.coupon?.minOrder || 0),
-              maxDiscount: res.maxDiscount != null ? Number(res.maxDiscount) : (res.coupon?.maxDiscount != null ? Number(res.coupon.maxDiscount) : null),
-              message: res.message
-            };
-            updateCouponUI(true);
-            updateAvailableCouponsBanner();
-          } else if (code === 'FREEDEL') {
-            appliedCoupon = {
-              code: 'FREEDEL',
-              type: 'free_delivery',
-              discountAmount: 0,
-              deliveryDiscount: deliveryFee || 50,
-              freeShipping: true,
-              minOrder: 0,
-              maxDiscount: null,
-              message: "Coupon 'FREEDEL' applied! 100% free delivery."
-            };
-            updateCouponUI(true);
-            updateAvailableCouponsBanner();
-          } else {
-            sessionStorage.removeItem('dazzle_checkout_coupon');
-            appliedCoupon = null;
-            updateCouponUI(false);
-            updateAvailableCouponsBanner();
+            if (res && res.valid) {
+              appliedCoupon = {
+                code: code,
+                type: res.discountType || res.coupon?.type || (code === 'FREEDEL' ? 'free_delivery' : 'percent'),
+                discountPercent: Number(res.coupon?.discount || 0),
+                discountAmount: Number(res.discountAmount || 0),
+                deliveryDiscount: Number(res.deliveryDiscount || 0),
+                freeShipping: Boolean(res.freeShipping || code === 'FREEDEL' || res.discountType === 'free_delivery' || res.discountType === 'free_shipping'),
+                minOrder: Number(res.coupon?.minOrder || 0),
+                maxDiscount: res.maxDiscount != null ? Number(res.maxDiscount) : (res.coupon?.maxDiscount != null ? Number(res.coupon.maxDiscount) : null),
+                message: res.message
+              };
+              updateCouponUI(true);
+              updateAvailableCouponsBanner();
+            } else if (code === 'FREEDEL') {
+              appliedCoupon = {
+                code: 'FREEDEL',
+                type: 'free_delivery',
+                discountAmount: 0,
+                deliveryDiscount: deliveryFee || 50,
+                freeShipping: true,
+                minOrder: 0,
+                maxDiscount: null,
+                message: "Coupon 'FREEDEL' applied! 100% free delivery."
+              };
+              updateCouponUI(true);
+              updateAvailableCouponsBanner();
+            } else {
+              sessionStorage.removeItem('dazzle_checkout_coupon');
+              appliedCoupon = null;
+              updateCouponUI(false);
+              updateAvailableCouponsBanner();
+            }
+          } catch (e) {
+            if (code === 'FREEDEL') {
+              appliedCoupon = {
+                code: 'FREEDEL',
+                type: 'free_delivery',
+                discountAmount: 0,
+                deliveryDiscount: deliveryFee || 50,
+                freeShipping: true,
+                minOrder: 0,
+                maxDiscount: null,
+                message: "Coupon 'FREEDEL' applied! 100% free delivery."
+              };
+              updateCouponUI(true);
+              updateAvailableCouponsBanner();
+            } else {
+              sessionStorage.removeItem('dazzle_checkout_coupon');
+              appliedCoupon = null;
+              updateCouponUI(false);
+              updateAvailableCouponsBanner();
+            }
           }
-        } catch (e) {
-          if (code === 'FREEDEL') {
-            appliedCoupon = {
-              code: 'FREEDEL',
-              type: 'free_delivery',
-              discountAmount: 0,
-              deliveryDiscount: deliveryFee || 50,
-              freeShipping: true,
-              minOrder: 0,
-              maxDiscount: null,
-              message: "Coupon 'FREEDEL' applied! 100% free delivery."
-            };
-            updateCouponUI(true);
-            updateAvailableCouponsBanner();
-          } else {
-            sessionStorage.removeItem('dazzle_checkout_coupon');
-            appliedCoupon = null;
-            updateCouponUI(false);
-            updateAvailableCouponsBanner();
-          }
-        }
-        renderCheckout();
-      })();
-    }
-  } catch (e) {}
+          renderCheckout();
+        })();
+      }
+    } catch (e) {}
+  }
 });
 </script>
 </body>

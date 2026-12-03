@@ -543,8 +543,9 @@
       async recordPaymentFailure(payload) {
         return await request("/api/orders/razorpay/payment-failed", { method: "POST", body: payload });
       },
-      async getPaymentStatus(orderId) {
-        return await request(`/api/orders/${orderId}/payment-status`);
+      async getPaymentStatus(orderId, rzpOrderId = null) {
+        const qs = rzpOrderId ? `?rzp_order_id=${encodeURIComponent(rzpOrderId)}` : "";
+        return await request(`/api/orders/${encodeURIComponent(orderId)}/payment-status${qs}`);
       },
       async getDeliveryCharge(payload) {
         return await request("/api/orders/delivery-charge", { method: "POST", body: payload });
