@@ -2140,6 +2140,81 @@ window.AdminApp = window.AdminApp || {
     return displayImg;
   },
 
+  _getComboItemsList() {
+    const itemsInput = document.getElementById("combo-items");
+    if (!itemsInput || !itemsInput.value) return [];
+    return itemsInput.value.split(",").map(s => s.trim()).filter(Boolean);
+  },
+
+  renderComboItemsChips() {
+    const container = document.getElementById("combo-items-chips");
+    if (!container) return;
+    const items = this._getComboItemsList();
+    if (!items.length) {
+      container.innerHTML = `<span style="font-size:0.74rem;color:var(--text-muted);font-style:italic">No products included yet. Use the selector below or type names above.</span>`;
+      return;
+    }
+
+    const prods = DazzleStore.getProducts() || [];
+    container.innerHTML = items.map((itemName, idx) => {
+      const matched = prods.find(p => String(p.name || "").trim().toLowerCase() === itemName.toLowerCase());
+      const priceLabel = matched ? ` <span style="color:var(--text-muted);font-size:0.7rem">(₹${Number(matched.price || 0).toLocaleString()})</span>` : "";
+      const safeName = this._esc(itemName);
+      return `
+        <span class="combo-item-chip" style="display:inline-flex;align-items:center;gap:0.4rem;background:#FAF5ED;border:1px solid #D8C5A8;color:var(--text-dark);border-radius:20px;padding:0.25rem 0.6rem;font-size:0.78rem;font-weight:500">
+          <span>${safeName}${priceLabel}</span>
+          <button type="button" class="js-combo-item-remove" data-item-idx="${Number(idx)}" title="Remove ${safeName} from combo" aria-label="Remove ${safeName} from combo" style="background:none;border:none;color:#C62828;cursor:pointer;font-size:0.95rem;line-height:1;padding:0 2px;display:inline-flex;align-items:center;justify-content:center">&times;</button>
+        </span>
+      `;
+    }).join("");
+
+    container.querySelectorAll(".js-combo-item-remove").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const idx = parseInt(btn.dataset.itemIdx, 10);
+        if (!Number.isNaN(idx)) this.removeProductFromCombo(idx);
+      });
+    });
+  },
+
+  removeProductFromCombo(idx) {
+    const itemsInput = document.getElementById("combo-items");
+    if (!itemsInput) return;
+    const items = this._getComboItemsList();
+    if (idx < 0 || idx >= items.length) return;
+
+    const [removedName] = items.splice(idx, 1);
+    itemsInput.value = items.join(", ");
+
+    const prods = DazzleStore.getProducts() || [];
+    const matched = prods.find(p => String(p.name || "").trim().toLowerCase() === String(removedName || "").trim().toLowerCase());
+    if (matched) {
+      const oldPriceInput = document.getElementById("combo-oldprice");
+      if (oldPriceInput) {
+        const currentOld = parseInt(oldPriceInput.value, 10) || 0;
+        const prodPrice = Number(matched.price) || 0;
+        if (currentOld > 0 && prodPrice > 0) {
+          oldPriceInput.value = Math.max(0, currentOld - prodPrice);
+        }
+      }
+
+      if (Array.isArray(this.currentComboGallery) && this.currentComboGallery.length > 0) {
+        const candidateImgs = [this._getFirstProductImage(matched), matched.img]
+          .filter(Boolean)
+          .map(u => String(u).trim());
+        const imgIdx = this.currentComboGallery.findIndex(g => candidateImgs.includes(String(g || "").trim()));
+        if (imgIdx >= 0) {
+          this.currentComboGallery.splice(imgIdx, 1);
+          this.renderComboGallery();
+        }
+      }
+    }
+
+    this.renderComboItemsChips();
+    if (typeof this.showToast === "function") {
+      this.showToast(`Removed "${removedName}" from combo.`);
+    }
+  },
+
   addSelectedProductToCombo() {
     const picker = document.getElementById("combo-product-picker");
     if (!picker || !picker.value) return;
@@ -2165,6 +2240,7 @@ window.AdminApp = window.AdminApp || {
       const currentOld = parseInt(oldPriceInput.value, 10) || 0;
       oldPriceInput.value = currentOld + (Number(prod.price) || 0);
     }
+    this.renderComboItemsChips();
     picker.value = "";
   },
 
@@ -2180,6 +2256,7 @@ window.AdminApp = window.AdminApp || {
     if (descEl) descEl.value = "";
     this.currentComboGallery = [];
     this.populateComboProductPicker();
+    this.renderComboItemsChips();
     this.renderComboGallery();
     document.getElementById("modal-combo").classList.add("open");
   },
@@ -2203,6 +2280,7 @@ window.AdminApp = window.AdminApp || {
     if (instockEl) instockEl.checked = cb.inStock !== false;
     this.currentComboGallery = Array.isArray(cb.images) ? [...cb.images] : [];
     this.populateComboProductPicker();
+    this.renderComboItemsChips();
     this.renderComboGallery();
     document.getElementById("modal-combo").classList.add("open");
   },
@@ -2770,6 +2848,12 @@ window.AdminApp = window.AdminApp || {
           drawerBackdrop.classList.remove("open");
         }
       });
+    }
+
+    // Keep interactive combo chips synced when admin edits comma-separated items manually
+    const comboItemsInput = document.getElementById("combo-items");
+    if (comboItemsInput) {
+      comboItemsInput.addEventListener("input", () => this.renderComboItemsChips());
     }
 
     // Image URL live preview in product form
