@@ -306,21 +306,25 @@ a.combo-name:hover{color:var(--gold-light);}
 .combo-price-new{font-family:"Playfair Display",serif;font-size:1.4rem;font-weight:700;color:var(--text-dark);line-height:1.2;}
 .combo-price-old{font-size:.88rem;color:var(--text-light);text-decoration:line-through;}
 /* Current Offers Section */
-.current-offer-card{background:var(--white);border:1px solid var(--border);border-radius:var(--radius-md);overflow:hidden;display:flex;flex-direction:column;transition:all var(--transition);box-shadow:var(--shadow-sm);}
-.current-offer-card:hover{transform:translateY(-4px);box-shadow:var(--shadow-md);border-color:var(--gold);}
+#current-offers{padding:2.25rem 0 1.5rem;}
+#current-offers .text-center{margin-bottom:1.5rem !important;}
+#current-offers .grid-3{grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:0.75rem;}
+.current-offer-card{background:var(--white);border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden;display:flex;flex-direction:column;transition:all var(--transition);box-shadow:var(--shadow-sm);}
+.current-offer-card:hover{transform:translateY(-2px);box-shadow:var(--shadow-md);border-color:var(--gold);}
 .current-offer-card.featured-offer{border:1.5px solid var(--gold);position:relative;}
-.current-offer-top{background:linear-gradient(135deg,var(--black) 0%,#241b14 100%);color:#fff;padding:2rem 1.75rem 1.75rem;text-align:center;position:relative;}
-.current-offer-badge{display:inline-block;font-size:.68rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;background:rgba(212,175,124,.18);color:var(--gold-light);padding:.3rem .85rem;border-radius:30px;margin-bottom:.75rem;}
-.current-offer-val{font-family:"Playfair Display",serif;font-size:2.8rem;font-weight:700;color:var(--gold);line-height:1;}
-.current-offer-val span{font-family:"Montserrat",sans-serif;font-size:.9rem;font-weight:600;letter-spacing:.1em;color:rgba(255,255,255,.8);vertical-align:middle;margin-left:.25rem;}
-.current-offer-body{padding:2rem 1.75rem;display:flex;flex-direction:column;flex:1;}
-.current-offer-title{font-family:"Playfair Display",serif;font-size:1.25rem;color:var(--text-dark);margin-bottom:.5rem;}
-.current-offer-desc{font-size:.86rem;color:var(--text-muted);line-height:1.6;margin-bottom:1.25rem;}
-.current-offer-meta{font-size:.76rem;color:var(--gold-hover);font-weight:600;margin-bottom:1.5rem;display:flex;align-items:center;gap:.35rem;}
-.current-offer-code-row{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding-top:1.25rem;border-top:1px solid var(--border);flex-wrap:wrap;}
-.offer-code-box{font-family:"Montserrat",sans-serif;font-weight:700;font-size:.88rem;letter-spacing:.12em;color:var(--text-dark);background:var(--beige);border:1px dashed var(--gold);padding:.55rem 1rem;border-radius:var(--radius-sm);cursor:pointer;transition:all var(--transition);}
+.current-offer-top{background:linear-gradient(135deg,var(--black) 0%,#241b14 100%);color:#fff;padding:0.5rem 0.8rem;display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:0.5rem;text-align:left;position:relative;}
+.current-offer-badge{display:inline-block;font-size:.58rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;background:rgba(212,175,124,.18);color:var(--gold-light);padding:.2rem .55rem;border-radius:20px;margin-bottom:0;white-space:nowrap;flex-shrink:0;}
+.current-offer-val{font-family:"Playfair Display",serif;font-size:1.2rem;font-weight:700;color:var(--gold);line-height:1.1;white-space:nowrap;}
+.current-offer-val span{font-family:"Montserrat",sans-serif;font-size:.66rem;font-weight:600;letter-spacing:.08em;color:rgba(255,255,255,.82);vertical-align:baseline;margin-left:.15rem;}
+.current-offer-body{padding:0.6rem 0.8rem 0.65rem;display:flex;flex-direction:column;flex:1;}
+.current-offer-title{font-family:"Playfair Display",serif;font-size:0.94rem;color:var(--text-dark);margin-bottom:0.2rem;line-height:1.25;}
+.current-offer-desc{font-size:0.73rem;color:var(--text-muted);line-height:1.38;margin-bottom:0.4rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.current-offer-meta{font-size:0.67rem;color:var(--gold-hover);font-weight:600;margin-bottom:0.45rem;display:flex;align-items:center;gap:0.25rem;}
+.current-offer-code-row{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:0.45rem;padding-top:0.45rem;border-top:1px solid var(--border);flex-wrap:wrap;}
+.current-offer-code-row .btn{padding:0.32rem 0.72rem;font-size:0.66rem;letter-spacing:0.06em;min-height:0;}
+.offer-code-box{font-family:"Montserrat",sans-serif;font-weight:700;font-size:0.72rem;letter-spacing:0.1em;color:var(--text-dark);background:var(--beige);border:1px dashed var(--gold);padding:0.26rem 0.6rem;border-radius:var(--radius-sm);cursor:pointer;transition:all var(--transition);}
 .offer-code-box:hover{background:var(--gold);color:#fff;}
-.offer-auto-badge{font-size:.78rem;font-weight:600;color:#2E7D32;background:#E8F5E9;padding:.5rem .85rem;border-radius:var(--radius-sm);display:inline-flex;align-items:center;gap:.25rem;}
+.offer-auto-badge{font-size:0.66rem;font-weight:600;color:#2E7D32;background:#E8F5E9;padding:0.26rem 0.55rem;border-radius:var(--radius-sm);display:inline-flex;align-items:center;gap:0.2rem;}
 @keyframes fadeInUp{from{opacity:0;transform:translateY(30px);}to{opacity:1;transform:translateY(0);}}
 .animate-fadeup{animation:fadeInUp .7s ease both;}
 .animate-delay-1{animation-delay:.1s;}.animate-delay-2{animation-delay:.2s;}.animate-delay-3{animation-delay:.3s;}
@@ -692,8 +696,16 @@ a.combo-name:hover{color:var(--gold-light);}
   .combo-included-section{padding:0.9rem;}
   .combo-included-item{gap:0.65rem;padding:0.5rem;}
   .combo-included-thumb,.combo-included-gift-thumb{width:46px;height:46px;}
-  .current-offer-top{padding:1.25rem 1rem 1rem;}
-  .current-offer-body{padding:1.25rem 1rem;}
+  #current-offers{padding:1.5rem 0 1rem;}
+  #current-offers .text-center{margin-bottom:1rem !important;}
+  #current-offers .grid-3{grid-template-columns:1fr;gap:0.55rem;}
+  .current-offer-top{padding:0.42rem 0.7rem;}
+  .current-offer-val{font-size:1.08rem;}
+  .current-offer-body{padding:0.5rem 0.7rem 0.55rem;}
+  .current-offer-title{font-size:0.88rem;margin-bottom:0.15rem;}
+  .current-offer-desc{font-size:0.7rem;margin-bottom:0.3rem;-webkit-line-clamp:1;}
+  .current-offer-meta{font-size:0.64rem;margin-bottom:0.35rem;}
+  .current-offer-code-row{padding-top:0.38rem;}
 
   /* Contact */
   .contact-grid{grid-template-columns:1fr;gap:1.25rem;}

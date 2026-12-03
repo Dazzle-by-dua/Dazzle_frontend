@@ -2240,10 +2240,20 @@ function hydrateOffersPage() {
   const offersData = DazzleStore.getOffers();
 
   if (currentOffersGrid && offersData.coupons) {
-    currentOffersGrid.innerHTML = offersData.coupons.map((c, idx) => {
-      const isFreeShip = c.type === "free_shipping";
+    currentOffersGrid.innerHTML = offersData.coupons.filter(c => c && c.active !== false).map((c, idx) => {
+      const cType = String(c.type || "percent").toLowerCase();
+      const isFreeShip = cType === "free_shipping" || String(c.code || "").toUpperCase() === "FREESHIP";
+      const isFreeDel = cType === "free_delivery";
+      const isFixed = cType === "fixed";
       const safeDiscount = escapeHtml(c.discount ?? 0);
-      const valDisplay = isFreeShip ? `FREE <span>SHIPPING</span>` : `${safeDiscount}% <span>OFF</span>`;
+      let valDisplay = `${safeDiscount}% <span>OFF</span>`;
+      if (isFreeShip) {
+        valDisplay = `FREE <span>SHIPPING</span>`;
+      } else if (isFreeDel) {
+        valDisplay = `FREE <span>DELIVERY</span>`;
+      } else if (isFixed) {
+        valDisplay = `₹${Number(c.discount || 0).toLocaleString()} <span>OFF</span>`;
+      }
       const isFeatured = idx === 1 ? " featured-offer" : "";
       const badgeStyle = idx === 1 ? ' style="background:var(--gold);color:#fff"' : "";
       const safeCode = escapeHtml(c.code || "");
@@ -2257,12 +2267,12 @@ function hydrateOffersPage() {
       <div class="current-offer-card${isFeatured}">
         <div class="current-offer-top">
           <div class="current-offer-badge"${badgeStyle}>${escapeHtml(c.badge || 'Offer')}</div>
-          <div class="current-offer-val" ${isFreeShip ? 'style="font-size:2rem"' : ''}>${valDisplay}</div>
+          <div class="current-offer-val">${valDisplay}</div>
         </div>
         <div class="current-offer-body">
           <h3 class="current-offer-title">${escapeHtml(c.title || c.code || '')}</h3>
           <p class="current-offer-desc">${escapeHtml(c.desc || '')}</p>
-          <div class="current-offer-meta">&#10022; Min. order value ₹${Number(c.minOrder || 0).toLocaleString()}</div>
+          <div class="current-offer-meta">&#10022; Min. order ₹${Number(c.minOrder || 0).toLocaleString()}</div>
           <div class="current-offer-code-row">
             ${actionHTML}
           </div>
