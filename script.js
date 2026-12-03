@@ -1818,6 +1818,7 @@ function buildWhatsAppOrderMessage(item, opts = {}) {
   const name = (item && item.name ? String(item.name).trim() : "") || "Jewellery Item";
   const sellingPrice = Number(item && item.price != null ? item.price : opts.price) || 0;
   const oldPrice = Number(item && item.oldPrice != null ? item.oldPrice : opts.oldPrice) || 0;
+  const sku = (item && item.sku ? String(item.sku).trim() : "") || (opts.sku ? String(opts.sku).trim() : "");
   const isCombo = Boolean(
     (item && (item.isCombo || String(item.category || "").toLowerCase() === "combos" || (Array.isArray(item.items) && item.items.length > 0)))
     || opts.isCombo
@@ -1825,20 +1826,26 @@ function buildWhatsAppOrderMessage(item, opts = {}) {
   const link = buildProductDetailsUrl(id);
   const variant = opts.variant ? String(opts.variant).trim() : "";
 
+  const savings = oldPrice > sellingPrice ? (oldPrice - sellingPrice) : 0;
+  let discountLabel = (item && item.discount ? String(item.discount).trim() : "") || (opts.discount ? String(opts.discount).trim() : "");
+  if (!discountLabel && savings > 0 && oldPrice > 0) {
+    const pct = Math.round((savings / oldPrice) * 100);
+    if (pct > 0) discountLabel = `${pct}% OFF`;
+  }
+
   if (isCombo) {
     const comboItems = (item && Array.isArray(item.items) && item.items.length)
       ? item.items
       : (item && Array.isArray(item.comboItems) && item.comboItems.length)
         ? item.comboItems
         : (Array.isArray(opts.items) ? opts.items : []);
-    const savings = oldPrice > sellingPrice ? (oldPrice - sellingPrice) : 0;
-    const discountLabel = (item && item.discount ? String(item.discount).trim() : "") || (opts.discount ? String(opts.discount).trim() : "");
     const lines = [
       "Hello Dazzle by Dua! I am interested in ordering this jewellery combo.",
       "",
       "Combo Details:",
       `- Combo Name: ${name}`,
       `- Combo ID: ${id}`,
+      ...(sku ? [`- SKU: ${sku}`] : []),
       ...(comboItems.length ? ["- Included Items:", ...comboItems.map(ci => `  • ${String(ci).trim()}`)] : []),
       `- Quantity: ${qty}`,
       `- Combo Price: ${formatINRPrice(sellingPrice)}`,
@@ -1868,8 +1875,10 @@ function buildWhatsAppOrderMessage(item, opts = {}) {
     "Product Details:",
     `- Product Name: ${name}`,
     `- Product ID: ${id}`,
+    ...(sku ? [`- SKU: ${sku}`] : []),
     `- Quantity: ${qty}`,
     `- Price: ${formatINRPrice(sellingPrice)}`,
+    ...(oldPrice > sellingPrice ? [`- Original Price: ${formatINRPrice(oldPrice)}${discountLabel ? ` (${discountLabel})` : ""}`] : []),
     ...(variantLine ? [variantLine] : []),
     `- Product Link: ${link}`,
     "",
@@ -2027,10 +2036,7 @@ function productCardHTML(p) {
         <span class="product-price">₹${Number(p.price || 0).toLocaleString()}</span>
         ${actualPrice > sellingPrice ? `<span class="product-price-old">₹${Number(p.oldPrice || 0).toLocaleString()}</span>` : ""}
       </div>
-      <div class="product-card-actions">
-        <button type="button" class="btn btn-dark btn-sm" data-id="${attrId}" onclick="event.stopPropagation();addToCart(this.dataset.id)" ${!p.inStock ? "disabled style='opacity:.5;cursor:not-allowed'" : ""}>${!p.inStock ? "Out of Stock" : "Add to Cart"}</button>
-        ${shouldShowWhatsAppOrderButton() ? `<button type="button" class="btn btn-whatsapp btn-sm js-wa-order-btn" data-id="${attrId}" onclick="orderOnWhatsApp(event, this.dataset.id)" aria-label="Order ${safeName} on WhatsApp"><i class="fab fa-whatsapp" aria-hidden="true"></i><span>Order on WhatsApp</span></button>` : ""}
-      </div>
+      <button type="button" class="btn btn-dark btn-sm" data-id="${attrId}" onclick="event.stopPropagation();addToCart(this.dataset.id)" ${!p.inStock ? "disabled style='opacity:.5;cursor:not-allowed'" : ""}>${!p.inStock ? "Out of Stock" : "Add to Cart"}</button>
     </div>
   </div>`;
 }
@@ -2648,10 +2654,7 @@ function hydrateOffersPage() {
               <div class="combo-price-new">₹${Number(cb.price || 0).toLocaleString()}</div>
               ${hasOldPrice ? `<div class="combo-price-old">₹${Number(cb.oldPrice || 0).toLocaleString()}</div>` : ""}
             </div>
-            <div class="combo-card-actions">
-              <button type="button" class="btn btn-gold btn-sm js-combo-add" data-combo-id="${safeComboId}" data-combo-name="${safeComboName}" ${isOutOfStock ? 'disabled style="opacity:.5;cursor:not-allowed"' : ""}>${isOutOfStock ? "Out of Stock" : "Add to Cart"}</button>
-              ${shouldShowWhatsAppOrderButton() ? `<button type="button" class="btn btn-whatsapp btn-sm js-combo-wa" data-combo-id="${safeComboId}" data-combo-name="${safeComboName}" onclick="orderOnWhatsApp(event, this.dataset.comboId)" aria-label="Order ${safeComboName} on WhatsApp"><i class="fab fa-whatsapp" aria-hidden="true"></i><span>Order on WhatsApp</span></button>` : ""}
-            </div>
+            <button type="button" class="btn btn-gold btn-sm js-combo-add" data-combo-id="${safeComboId}" data-combo-name="${safeComboName}" ${isOutOfStock ? 'disabled style="opacity:.5;cursor:not-allowed"' : ""}>${isOutOfStock ? "Out of Stock" : "Add to Cart"}</button>
           </div>
         </div>
       </div>`;
@@ -2668,7 +2671,7 @@ function hydrateOffersPage() {
 }
 
 function handleComboCardClick(event, comboId) {
-  if (event && event.target && (event.target.closest("button") || event.target.closest(".btn") || event.target.closest(".js-combo-add") || event.target.closest(".js-combo-wa") || event.target.closest(".js-wa-order-btn") || event.target.closest("a"))) {
+  if (event && event.target && (event.target.closest("button") || event.target.closest(".btn") || event.target.closest(".js-combo-add") || event.target.closest("a"))) {
     return;
   }
   if (!comboId) return;

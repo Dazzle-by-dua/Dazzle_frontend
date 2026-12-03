@@ -373,6 +373,26 @@ function handleDetailBuyNow() {
   buyNow(currentProduct.id, currentQuantity, variantColor, variantImg);
 }
 
+function handleDetailOrderOnWhatsApp(event) {
+  if (!currentProduct) return;
+  const variantColor = selectedColorVariant ? selectedColorVariant.color : null;
+  const qtyInputEl = document.getElementById("detail-qty-input");
+  const parsedQty = qtyInputEl ? parseInt(qtyInputEl.value, 10) : currentQuantity;
+  const qty = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : (currentQuantity || 1);
+  if (window.DazzleWhatsApp && typeof window.DazzleWhatsApp.orderOnWhatsApp === "function") {
+    return window.DazzleWhatsApp.orderOnWhatsApp(event, currentProduct.id, {
+      qty,
+      variant: variantColor,
+      isCombo: Boolean(currentProduct.isCombo),
+      items: currentProduct.comboItems || currentProduct.items,
+      price: currentProduct.price,
+      oldPrice: currentProduct.oldPrice,
+      discount: currentProduct.discount,
+      sku: currentProduct.sku
+    });
+  }
+}
+
 function handleDetailWishlist(btn) {
   if (!currentProduct) return;
   const added = toggleWishlist(currentProduct.id);
@@ -710,16 +730,24 @@ function renderProductDetails() {
         </div>
 
         <!-- Actions -->
-        <div class="detail-actions-row">
-          <button type="button" class="btn btn-gold" onclick="handleDetailAddToCart()" ${!currentProduct.inStock ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''}>
-            <i class="fa fa-shopping-bag"></i>&nbsp; ${currentProduct.inStock ? 'Add to Cart' : 'Out of Stock'}
-          </button>
-          <button type="button" class="btn btn-dark" onclick="handleDetailBuyNow()" ${!currentProduct.inStock ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''}>
-            Buy Now &rarr;
-          </button>
-          <button type="button" class="detail-wish-btn ${inWish ? 'active' : ''}" onclick="handleDetailWishlist(this)" title="Save to Wishlist">
-            &hearts;
-          </button>
+        <div class="detail-actions-stack">
+          <div class="detail-primary-cta-col">
+            <button type="button" class="btn btn-gold" onclick="handleDetailAddToCart()" ${!currentProduct.inStock ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''}>
+              <i class="fa fa-shopping-bag"></i>&nbsp; ${currentProduct.inStock ? 'Add to Cart' : 'Out of Stock'}
+            </button>
+            <button type="button" class="btn btn-whatsapp detail-whatsapp-btn" onclick="handleDetailOrderOnWhatsApp(event)" aria-label="Order ${escapeHtml(currentProduct.name)} on WhatsApp">
+              <i class="fab fa-whatsapp" aria-hidden="true"></i>
+              <span>Order on WhatsApp</span>
+            </button>
+          </div>
+          <div class="detail-actions-row">
+            <button type="button" class="btn btn-dark" onclick="handleDetailBuyNow()" ${!currentProduct.inStock ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''}>
+              Buy Now &rarr;
+            </button>
+            <button type="button" class="detail-wish-btn ${inWish ? 'active' : ''}" onclick="handleDetailWishlist(this)" title="Save to Wishlist">
+              &hearts;
+            </button>
+          </div>
         </div>
 
         <!-- Perks -->
