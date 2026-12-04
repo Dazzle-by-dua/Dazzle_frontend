@@ -2271,7 +2271,7 @@ async function handlePlaceOrder(e) {
 
   const name = document.getElementById('ch-name')?.value?.trim() || 'Valued Customer';
   const mobile = document.getElementById('ch-mobile')?.value?.trim() || '+91 98765 43210';
-  const email = document.getElementById('ch-email')?.value?.trim() || 'customer@example.com';
+  const email = (document.getElementById('ch-email')?.value || '').trim();
   const house = document.getElementById('ch-house')?.value?.trim() || '';
   const street = document.getElementById('ch-street')?.value?.trim() || '';
   const landmark = document.getElementById('ch-landmark')?.value?.trim() || '';
@@ -2279,6 +2279,17 @@ async function handlePlaceOrder(e) {
   const stateVal = document.getElementById('ch-state')?.value?.trim() || '';
   const pin = document.getElementById('ch-pin')?.value?.trim() || '';
   const notes = document.getElementById('ch-notes')?.value?.trim() || '';
+
+  const emailRegex = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
+  if (!email || !emailRegex.test(email) || email.toLowerCase() === 'customer@example.com') {
+    showPaymentAlert('Please enter a valid email address to receive your order confirmation.', 'danger');
+    const emailInput = document.getElementById('ch-email');
+    if (emailInput) {
+      emailInput.focus();
+      emailInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    return;
+  }
 
   if (!landmark) {
     showPaymentAlert('Please enter a nearby landmark for delivery. Landmark is mandatory.', 'danger');
