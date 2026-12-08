@@ -508,11 +508,16 @@ function updatePagination(total) {
 function populateShopFilters() {
   const catSelect = document.getElementById('category-select');
   if (catSelect) {
-    const currentVal = catSelect.value;
+    const urlCat = new URLSearchParams(window.location.search).get('category');
+    const currentVal = catSelect.value || (urlCat ? urlCat.toLowerCase() : 'all');
     const cats = DazzleStore.getCategories();
     catSelect.innerHTML = `<option value="all">All Categories</option>` +
       cats.map(c => `<option value="${escapeHtml(c.id || '')}">${escapeHtml(c.name || '')}</option>`).join('');
-    if (currentVal) catSelect.value = currentVal;
+    if (currentVal && Array.from(catSelect.options).some(o => o.value === currentVal)) {
+      catSelect.value = currentVal;
+    } else {
+      catSelect.value = 'all';
+    }
   }
   const reviewProdSelect = document.querySelector('.write-review-form select');
   if (reviewProdSelect) {
@@ -573,8 +578,10 @@ function renderShop() {
     });
   }
 
-  // 3. Update count & pagination
+  // 3. Update count & pagination (clamp currentPage safely if product count changed)
   if (countEl) countEl.textContent = prods.length;
+  const maxPage = Math.max(1, Math.ceil(prods.length / PAGE_SIZE));
+  if (currentPage > maxPage) currentPage = maxPage;
   updatePagination(prods.length);
 
   // 4. Slice for current page

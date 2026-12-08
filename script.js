@@ -655,58 +655,164 @@ window.DazzleStore = window.DazzleStore || {
     return jsonRes;
   },
 
-  async syncFromBackend() {
-    try {
-      const [prods, cats, revs, offs, hp, sets, nav, pgs, ords] = await Promise.allSettled([
-        fetch(`${API_BASE_URL}/api/products`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/categories`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/reviews`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/offers`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/homepage`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/settings`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/navigation`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
-        fetch(`${API_BASE_URL}/api/pages`, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
-        Promise.resolve(null), // /api/orders is admin-only; customer orders use GET /api/customer/orders instead
-      ]);
+  _productsFetchPromise: null,
+  _syncPromise: null,
+  _productsLastSyncedAt: 0,
 
-      if (prods.status === "fulfilled" && Array.isArray(prods.value)) {
-        this._set(this.KEYS.PRODUCTS, prods.value);
+  _productsUrl(path = "/api/products") {
+    const cleanPath = String(path || "/api/products");
+    const sep = cleanPath.includes("?") ? "&" : "?";
+    return `${API_BASE_URL}${cleanPath}${sep}_t=${Date.now()}`;
+  },
+
+  async _fetchJsonWithRetry(urlOrFn, opts = {}) {
+    const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 15000;
+    const maxRetries = Number.isInteger(opts.maxRetries) ? opts.maxRetries : 2;
+    const retryDelayMs = Number(opts.retryDelayMs) > 0 ? Number(opts.retryDelayMs) : 800;
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      let timer = null;
+      let controller = null;
+      try {
+        const targetUrl = typeof urlOrFn === "function" ? urlOrFn() : urlOrFn;
+        const fetchOpts = { cache: "no-store" };
+        if (typeof AbortController !== "undefined") {
+          controller = new AbortController();
+          fetchOpts.signal = controller.signal;
+          timer = setTimeout(() => controller.abort(), timeoutMs);
+        }
+        const res = await fetch(targetUrl, fetchOpts);
+        if (res && res.ok) {
+          return await res.json();
+        }
+        const status = res ? Number(res.status) : 0;
+        if (status >= 400 && status < 500 && status !== 429) {
+          return null;
+        }
+      } catch (err) {
+        // Retry on Render cold starts, transient network errors, or timeouts
+      } finally {
+        if (timer) clearTimeout(timer);
       }
-      if (cats.status === "fulfilled" && Array.isArray(cats.value)) {
-        this._set(this.KEYS.CATEGORIES, cats.value);
+
+      if (attempt < maxRetries) {
+        const delay = retryDelayMs * (attempt + 1);
+        await new Promise(resolve => setTimeout(resolve, delay));
       }
-      if (revs.status === "fulfilled" && Array.isArray(revs.value)) {
-        const fakeNames = ["Ayesha K.", "Priya M.", "Nadia R.", "Sarah L.", "Fatima Z.", "Maha B."];
-        const realRevs = revs.value.filter(r => !fakeNames.includes(r.name));
-        this._set(this.KEYS.REVIEWS, realRevs);
-      }
-      if (offs.status === "fulfilled" && offs.value) {
-        this._set(this.KEYS.OFFERS, offs.value);
-      }
-      if (hp.status === "fulfilled" && hp.value) {
-        this._set(this.KEYS.HOMEPAGE, hp.value);
-      }
-      if (sets.status === "fulfilled" && sets.value) {
-        this._set(this.KEYS.SETTINGS, sets.value);
-      }
-      if (nav.status === "fulfilled" && nav.value) {
-        this._set(this.KEYS.NAVIGATION, nav.value);
-      }
-      if (pgs.status === "fulfilled" && pgs.value) {
-        this._set(this.KEYS.PAGES, pgs.value);
-      }
-      if (ords.status === "fulfilled" && Array.isArray(ords.value)) {
-        this._set(this.KEYS.ORDERS, ords.value);
-      }
-      if (typeof window !== "undefined") {
-        window._dazzleSyncDone = true;
-      }
-      this.refreshCartItemsFromCatalog();
-      return true;
-    } catch (err) {
-      console.warn("DazzleStore background sync error:", err);
-      return false;
     }
+    return null;
+  },
+
+  async fetchFreshProducts(options = {}) {
+    if (this._productsFetchPromise && !options.forceNewAttempt) {
+      return this._productsFetchPromise;
+    }
+
+    const promise = (async () => {
+      const freshProducts = await this._fetchJsonWithRetry(
+        () => this._productsUrl("/api/products"),
+        {
+          timeoutMs: options.timeoutMs || 15000,
+          maxRetries: options.maxRetries !== undefined ? options.maxRetries : 2,
+          retryDelayMs: options.retryDelayMs || 800
+        }
+      );
+
+      if (Array.isArray(freshProducts)) {
+        this._set(this.KEYS.PRODUCTS, freshProducts);
+        this._productsLastSyncedAt = Date.now();
+        if (typeof window !== "undefined") {
+          window._dazzleProductsSynced = true;
+          window._dazzleSyncDone = true;
+        }
+        this.refreshCartItemsFromCatalog();
+        if (typeof window !== "undefined" && typeof window.refreshStorefrontUI === "function") {
+          window.refreshStorefrontUI({ fromBackgroundProductSync: true });
+        }
+        return freshProducts;
+      }
+      if (typeof window !== "undefined" && window._dazzleProductsSynced === undefined) {
+        window._dazzleProductsSynced = false;
+      }
+      return null;
+    })().finally(() => {
+      if (this._productsFetchPromise === promise) {
+        this._productsFetchPromise = null;
+      }
+    });
+
+    this._productsFetchPromise = promise;
+    return promise;
+  },
+
+  async syncFromBackend(options = {}) {
+    if (this._syncPromise && !options.force) {
+      return this._syncPromise;
+    }
+
+    const syncRun = (async () => {
+      try {
+        const [prods, cats, revs, offs, hp, sets, nav, pgs, ords] = await Promise.allSettled([
+          this.fetchFreshProducts(options),
+          this._fetchJsonWithRetry(`${API_BASE_URL}/api/categories`, { timeoutMs: 12000, maxRetries: 1 }),
+          this._fetchJsonWithRetry(`${API_BASE_URL}/api/reviews`, { timeoutMs: 12000, maxRetries: 1 }),
+          this._fetchJsonWithRetry(`${API_BASE_URL}/api/offers`, { timeoutMs: 12000, maxRetries: 1 }),
+          this._fetchJsonWithRetry(`${API_BASE_URL}/api/homepage`, { timeoutMs: 12000, maxRetries: 1 }),
+          this._fetchJsonWithRetry(`${API_BASE_URL}/api/settings`, { timeoutMs: 12000, maxRetries: 1 }),
+          this._fetchJsonWithRetry(`${API_BASE_URL}/api/navigation`, { timeoutMs: 12000, maxRetries: 1 }),
+          this._fetchJsonWithRetry(`${API_BASE_URL}/api/pages`, { timeoutMs: 12000, maxRetries: 1 }),
+          Promise.resolve(null), // /api/orders is admin-only; customer orders use GET /api/customer/orders instead
+        ]);
+
+        const prodsOk = prods.status === "fulfilled" && Array.isArray(prods.value);
+        if (prodsOk) {
+          this._set(this.KEYS.PRODUCTS, prods.value);
+        }
+        const catsOk = cats.status === "fulfilled" && Array.isArray(cats.value);
+        if (catsOk) {
+          this._set(this.KEYS.CATEGORIES, cats.value);
+        }
+        if (revs.status === "fulfilled" && Array.isArray(revs.value)) {
+          const fakeNames = ["Ayesha K.", "Priya M.", "Nadia R.", "Sarah L.", "Fatima Z.", "Maha B."];
+          const realRevs = revs.value.filter(r => !fakeNames.includes(r.name));
+          this._set(this.KEYS.REVIEWS, realRevs);
+        }
+        if (offs.status === "fulfilled" && offs.value) {
+          this._set(this.KEYS.OFFERS, offs.value);
+        }
+        if (hp.status === "fulfilled" && hp.value) {
+          this._set(this.KEYS.HOMEPAGE, hp.value);
+        }
+        if (sets.status === "fulfilled" && sets.value) {
+          this._set(this.KEYS.SETTINGS, sets.value);
+        }
+        if (nav.status === "fulfilled" && nav.value) {
+          this._set(this.KEYS.NAVIGATION, nav.value);
+        }
+        if (pgs.status === "fulfilled" && pgs.value) {
+          this._set(this.KEYS.PAGES, pgs.value);
+        }
+        if (ords.status === "fulfilled" && Array.isArray(ords.value)) {
+          this._set(this.KEYS.ORDERS, ords.value);
+        }
+        if (typeof window !== "undefined") {
+          window._dazzleProductsSynced = Boolean(prodsOk || window._dazzleProductsSynced);
+          window._dazzleSyncDone = Boolean(prodsOk || catsOk);
+        }
+        this.refreshCartItemsFromCatalog();
+        return Boolean(prodsOk || catsOk);
+      } catch (err) {
+        console.warn("DazzleStore background sync error:", err);
+        return false;
+      }
+    })().finally(() => {
+      if (this._syncPromise === syncRun) {
+        this._syncPromise = null;
+      }
+    });
+
+    this._syncPromise = syncRun;
+    return syncRun;
   },
 
   KEYS: {
@@ -970,7 +1076,7 @@ window.DazzleStore = window.DazzleStore || {
   async addProduct(product) {
     const res = await this._api('/api/products', 'POST', product);
     try {
-      const live = await fetch(`${API_BASE_URL}/api/products`, { cache: "no-store" }).then(r => r.ok ? r.json() : null);
+      const live = await this._fetchJsonWithRetry(() => this._productsUrl('/api/products'), { maxRetries: 1, timeoutMs: 12000 });
       if (Array.isArray(live)) {
         this.saveProducts(live);
         return res;
@@ -985,7 +1091,7 @@ window.DazzleStore = window.DazzleStore || {
     const numId = parseInt(id, 10) || id;
     const res = await this._api(`/api/products/${numId}`, 'PUT', updates);
     try {
-      const live = await fetch(`${API_BASE_URL}/api/products`, { cache: "no-store" }).then(r => r.ok ? r.json() : null);
+      const live = await this._fetchJsonWithRetry(() => this._productsUrl('/api/products'), { maxRetries: 1, timeoutMs: 12000 });
       if (Array.isArray(live)) {
         this.saveProducts(live);
         return res;
@@ -1003,7 +1109,7 @@ window.DazzleStore = window.DazzleStore || {
     const numId = parseInt(id, 10) || id;
     const res = await this._api(`/api/products/${numId}/stock`, 'PATCH', { inStock });
     try {
-      const live = await fetch(`${API_BASE_URL}/api/products`, { cache: "no-store" }).then(r => r.ok ? r.json() : null);
+      const live = await this._fetchJsonWithRetry(() => this._productsUrl('/api/products'), { maxRetries: 1, timeoutMs: 12000 });
       if (Array.isArray(live)) {
         this.saveProducts(live);
         return res;
@@ -1021,7 +1127,7 @@ window.DazzleStore = window.DazzleStore || {
     const numId = parseInt(id, 10) || id;
     await this._api(`/api/products/${numId}`, 'DELETE');
     try {
-      const live = await fetch(`${API_BASE_URL}/api/products`, { cache: "no-store" }).then(r => r.ok ? r.json() : null);
+      const live = await this._fetchJsonWithRetry(() => this._productsUrl('/api/products'), { maxRetries: 1, timeoutMs: 12000 });
       if (Array.isArray(live)) {
         this.saveProducts(live);
         return true;
@@ -3366,6 +3472,32 @@ const initCustomSelects = (() => {
 })();
 window.initCustomSelects = initCustomSelects;
 
+function refreshStorefrontUI(options = {}) {
+  hydrateFooter();
+  sanitizeButtonArrows();
+  if (document.querySelector(".hero") || document.getElementById("new-arrivals-grid")) {
+    hydrateHomePage();
+    sanitizeButtonArrows();
+  }
+  if (document.getElementById("current-offers")) {
+    hydrateOffersPage();
+  }
+  if (typeof renderProductsGrid === "function") renderProductsGrid();
+  if (typeof populateShopFilters === "function") populateShopFilters();
+  if (typeof renderShop === "function") renderShop();
+  if (typeof renderProductDetails === "function") {
+    const hasInteractiveDetailView = Boolean(document.getElementById("detail-qty-input"));
+    if (!hasInteractiveDetailView || !options.fromBackgroundProductSync) {
+      renderProductDetails();
+    }
+  }
+  if (typeof renderCheckout === "function") renderCheckout();
+  if (typeof renderCart === "function") renderCart();
+  if (typeof renderWishlist === "function") renderWishlist();
+  if (typeof renderWishlistRecommendations === "function") renderWishlistRecommendations();
+}
+window.refreshStorefrontUI = refreshStorefrontUI;
+
 document.addEventListener("DOMContentLoaded", () => {
   initCustomSelects();
   initMobileMenu();
@@ -3382,22 +3514,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Background synchronize with Render MongoDB Backend
   if (window.DazzleStore && typeof window.DazzleStore.syncFromBackend === "function") {
     window.DazzleStore.syncFromBackend().then(() => {
-      hydrateFooter();
-      sanitizeButtonArrows();
-      if (document.querySelector(".hero") || document.getElementById("new-arrivals-grid")) {
-        hydrateHomePage();
-        sanitizeButtonArrows();
-      }
-      if (document.getElementById("current-offers")) {
-        hydrateOffersPage();
-      }
-      if (typeof renderProductsGrid === "function") renderProductsGrid();
-      if (typeof renderShop === "function") renderShop();
-      if (typeof renderProductDetails === "function") renderProductDetails();
-      if (typeof renderCheckout === "function") renderCheckout();
-      if (typeof renderCart === "function") renderCart();
-      // Orders page is handled by syncAuthenticatedCustomerOrders() which uses /api/customer/orders
-      if (typeof populateShopFilters === "function") populateShopFilters();
+      refreshStorefrontUI();
     });
   }
 
@@ -3412,6 +3529,29 @@ document.addEventListener("DOMContentLoaded", () => {
     hydrateOffersPage();
   }
 });
+
+// Re-fetch fresh products when navigating back via browser bfcache (pageshow)
+// or returning to an open storefront tab (visibilitychange)
+if (typeof window !== "undefined") {
+  window.addEventListener("pageshow", (event) => {
+    const isAdminPage = String(window.location?.pathname || "").toLowerCase().includes("/admin");
+    if (isAdminPage || !window.DazzleStore || typeof window.DazzleStore.fetchFreshProducts !== "function") return;
+    if (event && event.persisted) {
+      window.DazzleStore.syncFromBackend({ force: true }).then(() => refreshStorefrontUI({ fromBackgroundProductSync: true }));
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    const isAdminPage = String(window.location?.pathname || "").toLowerCase().includes("/admin");
+    if (isAdminPage || document.visibilityState !== "visible" || !window.DazzleStore) return;
+    const staleMs = Date.now() - (window.DazzleStore._productsLastSyncedAt || 0);
+    if (!window._dazzleProductsSynced || staleMs > 10000) {
+      if (typeof window.DazzleStore.fetchFreshProducts === "function") {
+        window.DazzleStore.fetchFreshProducts();
+      }
+    }
+  });
+}
 
 
 function toggleNavUserDropdown(e) {
@@ -3429,7 +3569,7 @@ document.addEventListener("click", () => {
   }
 });
 
-// Multi-tab customer logout synchronization
+// Multi-tab customer logout & live catalog synchronization
 window.addEventListener("storage", function(e) {
   if (e.key === "dazzle_customer_session" && !e.newValue) {
     if (typeof updateNavAuthButton === "function") {
@@ -3439,6 +3579,8 @@ window.addEventListener("storage", function(e) {
     if (path.includes("orders.html")) {
       window.location.replace("auth.html?redirect=orders.html");
     }
+  } else if ((e.key === "dazzle_products" || e.key === "dazzle_categories" || e.key === "dazzle_offers") && typeof refreshStorefrontUI === "function") {
+    refreshStorefrontUI({ fromBackgroundProductSync: true });
   }
 });
 

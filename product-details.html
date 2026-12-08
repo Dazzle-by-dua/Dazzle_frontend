@@ -322,7 +322,7 @@ async function fetchCatalogItemFallback(id) {
 
   if (/^\d+$/.test(cleanId)) {
     try {
-      const prodRes = await fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(cleanId)}`, { cache: "no-store" });
+      const prodRes = await fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(cleanId)}?_t=${Date.now()}`, { cache: "no-store" });
       if (prodRes.ok) {
         const prodObj = await prodRes.json();
         if (prodObj && prodObj.id != null && window.DazzleStore) {

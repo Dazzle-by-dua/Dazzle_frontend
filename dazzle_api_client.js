@@ -259,9 +259,20 @@
       headers,
       credentials: "include"
     };
+    if (method === "GET" && !fetchOptions.cache) {
+      fetchOptions.cache = "no-store";
+    }
 
     if (options.body && typeof options.body === "object" && !(options.body instanceof FormData)) {
       fetchOptions.body = JSON.stringify(options.body);
+    }
+
+    let timeoutTimer = null;
+    if (!fetchOptions.signal && typeof AbortController !== "undefined") {
+      const controller = new AbortController();
+      fetchOptions.signal = controller.signal;
+      const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : (API_CONFIG.TIMEOUT_MS || 15000);
+      timeoutTimer = setTimeout(() => controller.abort(), timeoutMs);
     }
 
     try {
@@ -292,6 +303,8 @@
     } catch (err) {
       console.error(`API Error on ${url}:`, err);
       throw err;
+    } finally {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
     }
   }
 
@@ -499,11 +512,12 @@
         if (filters.inStock !== undefined) params.append("inStock", filters.inStock);
         if (filters.search) params.append("search", filters.search);
         if (filters.sort) params.append("sort", filters.sort);
+        params.append("_t", String(Date.now()));
         const qs = params.toString() ? `?${params.toString()}` : "";
-        return await request(`/api/products${qs}`);
+        return await request(`/api/products${qs}`, { cache: "no-store", timeoutMs: 15000 });
       },
       async getById(id) {
-        return await request(`/api/products/${id}`);
+        return await request(`/api/products/${encodeURIComponent(id)}?_t=${Date.now()}`, { cache: "no-store", timeoutMs: 15000 });
       },
       async create(product) {
         return await request("/api/products", { method: "POST", body: product });
@@ -518,7 +532,7 @@
         return await request(`/api/products/${id}`, { method: "DELETE" });
       },
       async getDetailsMap() {
-        return await request("/api/products/details/map");
+        return await request(`/api/products/details/map?_t=${Date.now()}`, { cache: "no-store", timeoutMs: 15000 });
       }
     },
 

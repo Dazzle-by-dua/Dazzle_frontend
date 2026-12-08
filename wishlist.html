@@ -219,10 +219,16 @@ function addAllToCart() {
   state.wishlist.forEach(p => addToCart(p.id));
   showToast('&#10022; All wishlist items added to cart!');
 }
-document.addEventListener('DOMContentLoaded', () => {
-  renderWishlist();
+function renderWishlistRecommendations() {
   const rec = document.getElementById('rec-grid');
   if (rec) rec.innerHTML = PRODUCTS.slice(0,4).map(productCardHTML).join('');
+}
+window.renderWishlist = renderWishlist;
+window.renderWishlistRecommendations = renderWishlistRecommendations;
+
+document.addEventListener('DOMContentLoaded', () => {
+  renderWishlist();
+  renderWishlistRecommendations();
 });
 </script>
 </body>
