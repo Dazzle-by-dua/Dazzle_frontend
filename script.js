@@ -1662,10 +1662,62 @@ const state = {
   wishlist: JSON.parse(localStorage.getItem("dazzle_wishlist") || "[]")
 };
 
+function loadState() {
+  try {
+    state.cart = JSON.parse(localStorage.getItem("dazzle_cart") || "[]");
+    if (!Array.isArray(state.cart)) state.cart = [];
+  } catch (e) {
+    state.cart = [];
+  }
+  try {
+    state.wishlist = JSON.parse(localStorage.getItem("dazzle_wishlist") || "[]");
+    if (!Array.isArray(state.wishlist)) state.wishlist = [];
+  } catch (e) {
+    state.wishlist = [];
+  }
+}
+
 function saveState() {
   localStorage.setItem("dazzle_cart", JSON.stringify(state.cart));
   localStorage.setItem("dazzle_wishlist", JSON.stringify(state.wishlist));
 }
+
+function isInCart(productId, variant = undefined) {
+  if (productId == null) return false;
+  const targetId = String(productId);
+  const checkVariant = variant !== undefined;
+  const variantKey = (checkVariant && variant && String(variant).trim().length > 0) ? String(variant).trim() : null;
+  return state.cart.some(x => {
+    if (!x || String(x.id) !== targetId) return false;
+    if (!checkVariant) return true;
+    return (x.variant || null) === variantKey;
+  });
+}
+
+function syncCartButtonStates(rootEl = document) {
+  const scope = (rootEl && typeof rootEl.querySelectorAll === "function") ? rootEl : document;
+  scope.querySelectorAll(".atc-animated-btn").forEach((btn) => {
+    if (btn.dataset.atcBusy === "1") return;
+    if (btn.disabled || btn.classList.contains("is-out-of-stock")) {
+      if (window.DazzleAddToCartAnim && typeof window.DazzleAddToCartAnim.setState === "function") {
+        window.DazzleAddToCartAnim.setState(btn, "idle");
+      }
+      return;
+    }
+    const id = btn.dataset.id;
+    const nextState = isInCart(id) ? "success" : "idle";
+    if (window.DazzleAddToCartAnim && typeof window.DazzleAddToCartAnim.setState === "function") {
+      window.DazzleAddToCartAnim.setState(btn, nextState);
+    } else {
+      btn.dataset.state = nextState;
+    }
+  });
+  if (typeof window.syncDetailAddToCartState === "function") {
+    window.syncDetailAddToCartState();
+  }
+}
+window.isInCart = isInCart;
+window.syncCartButtonStates = syncCartButtonStates;
 
 // ---- Cart Operations ----
 function addToCart(productId, qty = 1, variant = null, img = null) {
@@ -1714,6 +1766,7 @@ function addToCart(productId, qty = 1, variant = null, img = null) {
   }
   saveState();
   updateNavBadges();
+  syncCartButtonStates();
   const variantLabel = variantKey ? ` (${variantKey})` : "";
   showToast("✦ Added to cart — " + p.name + variantLabel + (num > 1 ? ` (x${num})` : ""));
   if (typeof window.ga4AddToCart === "function") {
@@ -1744,6 +1797,7 @@ function updateCartQty(productId, delta, variant = null) {
     item.qty = Math.min(99, newQty);
     saveState();
     updateNavBadges();
+    syncCartButtonStates();
   }
 }
 
@@ -1755,6 +1809,7 @@ function clearCart() {
   state.cart = [];
   saveState();
   updateNavBadges();
+  syncCartButtonStates();
 }
 
 function removeFromCart(productId, variant = null) {
@@ -1771,6 +1826,7 @@ function removeFromCart(productId, variant = null) {
   }
   saveState();
   updateNavBadges();
+  syncCartButtonStates();
   if (p) {
     const variantLabel = p.variant ? ` (${p.variant})` : "";
     showToast("Removed " + p.name + variantLabel + " from cart");
@@ -2212,10 +2268,11 @@ const DazzleAddToCartAnim = (() => {
     window.addEventListener("blur", _resetAll);
   }
 
-  function buttonContentHTML({ inStock = true, includeBagIcon = false } = {}) {
+  function buttonContentHTML({ inStock = true, includeBagIcon = false, initialState = "idle" } = {}) {
     const idleLabel = inStock ? "Add to Cart" : "Out of Stock";
+    const target = (initialState === "loading" || initialState === "success") ? initialState : "idle";
     const bagIcon = includeBagIcon ? '<i class="fa fa-shopping-bag" aria-hidden="true"></i>' : "";
-    return `<span class="atc-shimmer" aria-hidden="true"></span><span class="atc-content"><span class="atc-state atc-state-idle">${bagIcon}<span>${idleLabel}</span></span><span class="atc-state atc-state-loading" aria-hidden="true"><span class="atc-spinner" aria-hidden="true"></span><span>Adding...</span></span><span class="atc-state atc-state-success" aria-hidden="true"><i class="fa fa-check" aria-hidden="true"></i><span>Added to Bag</span></span></span>`;
+    return `<span class="atc-shimmer" aria-hidden="true"></span><span class="atc-content"><span class="atc-state atc-state-idle" aria-hidden="${target === "idle" ? "false" : "true"}">${bagIcon}<span>${idleLabel}</span></span><span class="atc-state atc-state-loading" aria-hidden="${target === "loading" ? "false" : "true"}"><span class="atc-spinner" aria-hidden="true"></span><span>Adding...</span></span><span class="atc-state atc-state-success" aria-hidden="${target === "success" ? "false" : "true"}"><i class="fa fa-check" aria-hidden="true"></i><span>Added to Cart</span></span></span>`;
   }
 
   function setState(btn, nextState) {
@@ -2308,12 +2365,9 @@ const DazzleAddToCartAnim = (() => {
     if (options.setDisabled) {
       btn.disabled = typeof options.isOutOfStock === "function" ? Boolean(options.isOutOfStock()) : false;
     }
-    setState(btn, "success");
-
-    st.resetTimer = setTimeout(() => {
-      st.resetTimer = null;
-      if (!st.busy && btn.isConnected) setState(btn, "idle");
-    }, 1650);
+    const idAttr = btn.dataset.id;
+    const stillInCart = idAttr != null && idAttr !== "" ? isInCart(idAttr) : true;
+    setState(btn, stillInCart ? "success" : "idle");
     return true;
   }
 
@@ -2360,6 +2414,7 @@ function productCardHTML(p, options = {}) {
   }
   const safeImg = sanitizeUrl(displayImg, "product_flower_necklace.jpg");
   const safeName = escapeHtml(p.name || "");
+  const inCart = useAnimatedAtc && p.inStock && isInCart(rawId);
 
   return `
   <div class="product-card" data-id="${attrId}" onclick="handleCardClick(event, this.dataset.id)" style="cursor:pointer">
@@ -2382,7 +2437,7 @@ function productCardHTML(p, options = {}) {
         ${actualPrice > sellingPrice ? `<span class="product-price-old">₹${Number(p.oldPrice || 0).toLocaleString()}</span>` : ""}
       </div>
       ${useAnimatedAtc
-        ? `<button type="button" class="btn btn-dark btn-sm atc-animated-btn${!p.inStock ? " is-out-of-stock" : ""}" data-id="${attrId}" data-state="idle" onclick="event.stopPropagation();DazzleAddToCartAnim.trigger(this, () => addToCart(this.dataset.id))" ${!p.inStock ? "disabled aria-disabled=\"true\"" : ""}>${DazzleAddToCartAnim.buttonContentHTML({ inStock: p.inStock, includeBagIcon: false })}</button>`
+        ? `<button type="button" class="btn btn-dark btn-sm atc-animated-btn${!p.inStock ? " is-out-of-stock" : ""}" data-id="${attrId}" data-state="${inCart ? "success" : "idle"}" onclick="event.stopPropagation();DazzleAddToCartAnim.trigger(this, () => addToCart(this.dataset.id))" ${!p.inStock ? "disabled aria-disabled=\"true\"" : ""}>${DazzleAddToCartAnim.buttonContentHTML({ inStock: p.inStock, includeBagIcon: false, initialState: inCart ? "success" : "idle" })}</button>`
         : `<button type="button" class="btn btn-dark btn-sm" data-id="${attrId}" onclick="event.stopPropagation();addToCart(this.dataset.id)" ${!p.inStock ? "disabled style='opacity:.5;cursor:not-allowed'" : ""}>${!p.inStock ? "Out of Stock" : "Add to Cart"}</button>`}
     </div>
   </div>`;
@@ -3736,6 +3791,7 @@ function refreshStorefrontUI(options = {}) {
   if (typeof renderCart === "function") renderCart();
   if (typeof renderWishlist === "function") renderWishlist();
   if (typeof renderWishlistRecommendations === "function") renderWishlistRecommendations();
+  syncCartButtonStates();
 }
 window.refreshStorefrontUI = refreshStorefrontUI;
 
@@ -3776,9 +3832,14 @@ document.addEventListener("DOMContentLoaded", () => {
 if (typeof window !== "undefined") {
   window.addEventListener("pageshow", (event) => {
     const isAdminPage = String(window.location?.pathname || "").toLowerCase().includes("/admin");
-    if (isAdminPage || !window.DazzleStore || typeof window.DazzleStore.fetchFreshProducts !== "function") return;
+    if (isAdminPage) return;
     if (event && event.persisted) {
-      window.DazzleStore.syncFromBackend({ force: true }).then(() => refreshStorefrontUI({ fromBackgroundProductSync: true }));
+      loadState();
+      updateNavBadges();
+      syncCartButtonStates();
+      if (window.DazzleStore && typeof window.DazzleStore.syncFromBackend === "function") {
+        window.DazzleStore.syncFromBackend({ force: true }).then(() => refreshStorefrontUI({ fromBackgroundProductSync: true }));
+      }
     }
   });
 
@@ -3820,6 +3881,10 @@ window.addEventListener("storage", function(e) {
     if (path.includes("orders.html")) {
       window.location.replace("auth.html?redirect=orders.html");
     }
+  } else if (e.key === "dazzle_cart") {
+    loadState();
+    updateNavBadges();
+    syncCartButtonStates();
   } else if ((e.key === "dazzle_products" || e.key === "dazzle_categories" || e.key === "dazzle_offers") && typeof refreshStorefrontUI === "function") {
     refreshStorefrontUI({ fromBackgroundProductSync: true });
   }

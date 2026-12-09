@@ -248,7 +248,7 @@ function selectProductColour(idx) {
   if (!currentColorVariants || !currentColorVariants[idx]) return;
   const cv = currentColorVariants[idx];
   selectedColorVariant = cv;
-  if (!_detailAtcBusy) setDetailAtcState("idle");
+  syncDetailAddToCartState();
 
   // Highlight active colour thumbnail
   document.querySelectorAll(".colour-thumb-item").forEach((el, i) => {
@@ -361,8 +361,15 @@ function switchGalleryImage(thumb, src) {
 }
 
 let _detailAtcBusy = false;
-let _detailAtcResetTimer = null;
-let _detailAtcLockTimer = null;
+
+function isDetailProductInCart() {
+  if (!currentProduct || currentProduct.inStock === false) return false;
+  const variantColor = selectedColorVariant ? selectedColorVariant.color : null;
+  if (typeof window.isInCart === "function") {
+    return window.isInCart(currentProduct.id, variantColor);
+  }
+  return false;
+}
 
 function setDetailAtcState(nextState) {
   const btn = document.getElementById("detail-add-to-cart-btn");
@@ -370,8 +377,10 @@ function setDetailAtcState(nextState) {
   const target = (nextState === "loading" || nextState === "success") ? nextState : "idle";
   btn.dataset.state = target;
   const idleLabel = btn.querySelector(".detail-atc-label-idle");
+  const loadLabel = btn.querySelector(".detail-atc-label-loading");
   const okLabel = btn.querySelector(".detail-atc-label-success");
-  if (idleLabel) idleLabel.setAttribute("aria-hidden", target === "success" ? "true" : "false");
+  if (idleLabel) idleLabel.setAttribute("aria-hidden", target === "idle" ? "false" : "true");
+  if (loadLabel) loadLabel.setAttribute("aria-hidden", target === "loading" ? "false" : "true");
   if (okLabel) okLabel.setAttribute("aria-hidden", target === "success" ? "false" : "true");
   if (target === "loading") {
     btn.setAttribute("aria-busy", "true");
@@ -380,37 +389,34 @@ function setDetailAtcState(nextState) {
   }
 }
 
+function syncDetailAddToCartState() {
+  if (_detailAtcBusy) return;
+  const btn = document.getElementById("detail-add-to-cart-btn");
+  if (!btn) return;
+  if (!currentProduct || currentProduct.inStock === false || btn.disabled || btn.classList.contains("is-out-of-stock")) {
+    setDetailAtcState("idle");
+    return;
+  }
+  setDetailAtcState(isDetailProductInCart() ? "success" : "idle");
+}
+window.syncDetailAddToCartState = syncDetailAddToCartState;
+
 async function handleDetailAddToCart() {
   if (!currentProduct || _detailAtcBusy) return;
   const btn = document.getElementById("detail-add-to-cart-btn");
   if (!btn || btn.disabled || btn.classList.contains("is-out-of-stock")) return;
 
-  if (_detailAtcResetTimer) {
-    clearTimeout(_detailAtcResetTimer);
-    _detailAtcResetTimer = null;
-  }
-  if (_detailAtcLockTimer) {
-    clearTimeout(_detailAtcLockTimer);
-    _detailAtcLockTimer = null;
-  }
-
   const variantColor = selectedColorVariant ? selectedColorVariant.color : null;
   const variantImg = selectedColorVariant ? selectedColorVariant.img : null;
 
   _detailAtcBusy = true;
-  btn.setAttribute("aria-busy", "true");
+  setDetailAtcState("loading");
 
+  const startedAt = Date.now();
   let added = false;
-  let wasAsync = false;
   try {
     const raw = addToCart(currentProduct.id, currentQuantity, variantColor, variantImg);
-    if (raw && typeof raw.then === "function") {
-      wasAsync = true;
-      setDetailAtcState("loading");
-      added = Boolean(await raw);
-    } else {
-      added = Boolean(raw);
-    }
+    added = (raw && typeof raw.then === "function") ? Boolean(await raw) : Boolean(raw);
   } catch (err) {
     console.error("Add to cart error:", err);
     added = false;
@@ -423,6 +429,12 @@ async function handleDetailAddToCart() {
     return;
   }
 
+  const minLoadingMs = (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) ? 0 : 220;
+  const remaining = Math.max(0, minLoadingMs - (Date.now() - startedAt));
+  if (remaining > 0) {
+    await new Promise((resolve) => setTimeout(resolve, remaining));
+  }
+
   // Brief tap shimmer only on coarse/non-hover devices
   if (window.matchMedia && window.matchMedia("(hover: none), (pointer: coarse)").matches && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     btn.classList.remove("is-touch-shimmer");
@@ -431,22 +443,8 @@ async function handleDetailAddToCart() {
     setTimeout(() => btn.classList.remove("is-touch-shimmer"), 800);
   }
 
-  setDetailAtcState("success");
-
-  // Guard against accidental double-clicks during transition without breaking intentional repeat adds
-  if (wasAsync) {
-    _detailAtcBusy = false;
-  } else {
-    _detailAtcLockTimer = setTimeout(() => {
-      _detailAtcLockTimer = null;
-      _detailAtcBusy = false;
-    }, 260);
-  }
-
-  _detailAtcResetTimer = setTimeout(() => {
-    _detailAtcResetTimer = null;
-    if (!_detailAtcBusy) setDetailAtcState("idle");
-  }, 1700);
+  _detailAtcBusy = false;
+  setDetailAtcState(isDetailProductInCart() ? "success" : "idle");
 }
 
 function handleDetailBuyNow() {
@@ -759,6 +757,8 @@ function renderProductDetails() {
     </div>
   `;
 
+  const detailAtcInitialState = isDetailProductInCart() ? "success" : "idle";
+
   // Mount HTML
   mount.innerHTML = `
     <div class="product-detail-layout">
@@ -815,7 +815,7 @@ function renderProductDetails() {
         <!-- Actions -->
         <div class="detail-actions-stack">
           <div class="detail-primary-cta-col">
-            <button type="button" id="detail-add-to-cart-btn" class="btn btn-gold detail-add-to-cart-btn${!currentProduct.inStock ? ' is-out-of-stock' : ''}" onclick="handleDetailAddToCart()" ${!currentProduct.inStock ? 'disabled aria-disabled="true"' : ''} data-state="idle">
+            <button type="button" id="detail-add-to-cart-btn" class="btn btn-gold detail-add-to-cart-btn${!currentProduct.inStock ? ' is-out-of-stock' : ''}" onclick="handleDetailAddToCart()" ${!currentProduct.inStock ? 'disabled aria-disabled="true"' : ''} data-state="${detailAtcInitialState}">
               <span class="detail-atc-shimmer" aria-hidden="true"></span>
               <span class="detail-atc-inner">
                 <span class="detail-atc-icon-slot" aria-hidden="true">
@@ -824,8 +824,9 @@ function renderProductDetails() {
                   <i class="fa fa-check detail-atc-check"></i>
                 </span>
                 <span class="detail-atc-label-slot">
-                  <span class="detail-atc-label detail-atc-label-idle">${currentProduct.inStock ? 'Add to Cart' : 'Out of Stock'}</span>
-                  <span class="detail-atc-label detail-atc-label-success" aria-hidden="true">Added to Bag</span>
+                  <span class="detail-atc-label detail-atc-label-idle" aria-hidden="${detailAtcInitialState === 'idle' ? 'false' : 'true'}">${currentProduct.inStock ? 'Add to Cart' : 'Out of Stock'}</span>
+                  <span class="detail-atc-label detail-atc-label-loading" aria-hidden="true">Adding...</span>
+                  <span class="detail-atc-label detail-atc-label-success" aria-hidden="${detailAtcInitialState === 'success' ? 'false' : 'true'}">Added to Cart</span>
                 </span>
               </span>
             </button>
@@ -868,14 +869,6 @@ function renderProductDetails() {
     el.addEventListener("click", () => switchGalleryImage(el, el.dataset.img));
   });
   _detailAtcBusy = false;
-  if (_detailAtcResetTimer) {
-    clearTimeout(_detailAtcResetTimer);
-    _detailAtcResetTimer = null;
-  }
-  if (_detailAtcLockTimer) {
-    clearTimeout(_detailAtcLockTimer);
-    _detailAtcLockTimer = null;
-  }
 
   // Render Reviews
   const reviewsEl = document.getElementById("product-reviews-grid");
