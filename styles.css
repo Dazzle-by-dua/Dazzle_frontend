@@ -461,6 +461,44 @@ a.combo-name:hover{color:var(--gold-light);}
   .atc-animated-btn:not(:disabled):not(.is-out-of-stock):hover .atc-shimmer,.atc-animated-btn.is-touch-shimmer .atc-shimmer{animation:none !important;opacity:0 !important;}
   .atc-animated-btn .atc-spinner{animation:none !important;}
 }
+/* Product Details Coordinated Add to Cart Animations */
+.detail-add-to-cart-btn,.detail-add-to-cart-btn:hover{position:relative;overflow:hidden;isolation:isolate;transform:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent;}
+.btn-gold.detail-add-to-cart-btn.is-out-of-stock,.btn-gold.detail-add-to-cart-btn.is-out-of-stock:hover,.btn-gold.detail-add-to-cart-btn:disabled:not([data-state="loading"]):not([data-state="success"]),.btn-gold.detail-add-to-cart-btn:disabled:not([data-state="loading"]):not([data-state="success"]):hover{opacity:0.5;cursor:not-allowed;background:var(--gold);border-color:var(--gold);box-shadow:0 2px 10px rgba(212,175,124,.25);transform:none;}
+.btn-gold.detail-add-to-cart-btn[data-state="loading"],.btn-gold.detail-add-to-cart-btn[data-state="loading"]:hover{cursor:wait;background:var(--gold-hover);border-color:var(--gold-hover);transform:none;}
+.btn-gold.detail-add-to-cart-btn[data-state="success"],.btn-gold.detail-add-to-cart-btn[data-state="success"]:hover{background:var(--gold-hover);border-color:var(--gold-hover);box-shadow:0 8px 24px rgba(212,175,124,.38);transform:none;}
+.detail-add-to-cart-btn .detail-atc-shimmer{position:absolute;inset:0;pointer-events:none;z-index:0;background:linear-gradient(112deg,transparent 22%,rgba(255,249,235,0.14) 42%,rgba(237,217,179,0.4) 50%,rgba(255,249,235,0.12) 58%,transparent 78%);transform:translateX(-130%);opacity:0;}
+.detail-add-to-cart-btn .detail-atc-inner{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;gap:0.55rem;}
+.detail-add-to-cart-btn .detail-atc-icon-slot{position:relative;display:inline-grid;place-items:center;width:1.05em;height:1.05em;flex-shrink:0;}
+.detail-add-to-cart-btn .detail-atc-bag,.detail-add-to-cart-btn .detail-atc-spinner,.detail-add-to-cart-btn .detail-atc-check{grid-area:1/1;transition:transform 0.34s cubic-bezier(0.22,1,0.36,1),opacity 0.24s ease;}
+.detail-add-to-cart-btn .detail-atc-bag{transform-origin:center 70%;opacity:1;transform:scale(1) rotate(0deg);}
+.detail-add-to-cart-btn .detail-atc-spinner{width:13px;height:13px;border:1.8px solid rgba(255,255,255,0.45);border-top-color:#fff;border-radius:50%;opacity:0;transform:scale(0.6);animation:atcSpin 0.7s linear infinite;pointer-events:none;}
+.detail-add-to-cart-btn .detail-atc-check{opacity:0;transform:scale(0.45) rotate(24deg);pointer-events:none;}
+.detail-add-to-cart-btn[data-state="loading"] .detail-atc-bag{opacity:0;transform:scale(0.55) rotate(-18deg);}
+.detail-add-to-cart-btn[data-state="loading"] .detail-atc-spinner{opacity:1;transform:scale(1);}
+.detail-add-to-cart-btn[data-state="loading"] .detail-atc-check{opacity:0;transform:scale(0.45) rotate(24deg);}
+.detail-add-to-cart-btn[data-state="success"] .detail-atc-bag{opacity:0;transform:scale(0.45) rotate(-28deg);}
+.detail-add-to-cart-btn[data-state="success"] .detail-atc-spinner{opacity:0;transform:scale(0.6);}
+.detail-add-to-cart-btn[data-state="success"] .detail-atc-check{opacity:1;transform:scale(1) rotate(0deg);}
+.detail-add-to-cart-btn .detail-atc-label-slot{display:inline-grid;align-items:center;justify-items:start;overflow:hidden;}
+.detail-add-to-cart-btn .detail-atc-label{grid-area:1/1;white-space:nowrap;transition:transform 0.32s cubic-bezier(0.22,1,0.36,1),opacity 0.24s ease;}
+.detail-add-to-cart-btn .detail-atc-label-idle{opacity:1;transform:translateY(0);}
+.detail-add-to-cart-btn .detail-atc-label-success{opacity:0;transform:translateY(115%);pointer-events:none;}
+.detail-add-to-cart-btn[data-state="success"] .detail-atc-label-idle{opacity:0;transform:translateY(-115%);pointer-events:none;}
+.detail-add-to-cart-btn[data-state="success"] .detail-atc-label-success{opacity:1;transform:translateY(0);}
+@keyframes detailBagDance{0%,100%{transform:translateY(0) rotate(0deg);}25%{transform:translateY(-2.5px) rotate(-8deg);}55%{transform:translateY(0.5px) rotate(6deg);}80%{transform:translateY(-1.5px) rotate(-3deg);}}
+@media(hover:hover) and (pointer:fine){
+  .detail-add-to-cart-btn[data-state="idle"]:not(:disabled):not(.is-out-of-stock):hover .detail-atc-shimmer{animation:atcGoldSweep 0.85s cubic-bezier(0.22,1,0.36,1) forwards;}
+  .detail-add-to-cart-btn[data-state="idle"]:not(:disabled):not(.is-out-of-stock):hover .detail-atc-bag{animation:detailBagDance 0.72s cubic-bezier(0.22,1,0.36,1) forwards;}
+}
+@media(hover:none),(pointer:coarse){
+  .btn-gold.detail-add-to-cart-btn[data-state="idle"]:not(:disabled):not(.is-out-of-stock):hover{background:var(--gold);border-color:var(--gold);box-shadow:0 2px 10px rgba(212,175,124,.25);}
+  .detail-add-to-cart-btn .detail-atc-shimmer{background:linear-gradient(112deg,transparent 24%,rgba(255,249,235,0.1) 42%,rgba(237,217,179,0.24) 50%,rgba(255,249,235,0.08) 58%,transparent 76%);}
+  .detail-add-to-cart-btn.is-touch-shimmer:not(.is-out-of-stock) .detail-atc-shimmer{animation:atcGoldSweep 0.75s cubic-bezier(0.22,1,0.36,1) forwards;}
+}
+@media(prefers-reduced-motion:reduce){
+  .detail-add-to-cart-btn,.detail-add-to-cart-btn .detail-atc-bag,.detail-add-to-cart-btn .detail-atc-spinner,.detail-add-to-cart-btn .detail-atc-check,.detail-add-to-cart-btn .detail-atc-label{transition:none !important;transform:none !important;}
+  .detail-add-to-cart-btn .detail-atc-shimmer,.detail-add-to-cart-btn:hover .detail-atc-shimmer,.detail-add-to-cart-btn:hover .detail-atc-bag,.detail-add-to-cart-btn .detail-atc-spinner{animation:none !important;}
+}
 .detail-actions-row{display:flex;gap:.75rem;margin-bottom:0;flex-wrap:wrap;}
 .detail-actions-row .btn{flex:1;justify-content:center;padding:1rem 1.75rem;}
 .detail-wish-btn{width:52px;height:52px;border-radius:50%;border:1.5px solid var(--border);background:var(--white);display:flex;align-items:center;justify-content:center;font-size:1.2rem;color:var(--text-dark);cursor:pointer;transition:all var(--transition);flex-shrink:0;}

@@ -361,42 +361,92 @@ function switchGalleryImage(thumb, src) {
 }
 
 let _detailAtcBusy = false;
+let _detailAtcResetTimer = null;
+let _detailAtcLockTimer = null;
 
 function setDetailAtcState(nextState) {
   const btn = document.getElementById("detail-add-to-cart-btn");
-  if (btn && window.DazzleAddToCartAnim) {
-    window.DazzleAddToCartAnim.setState(btn, nextState);
-  }
-}
-
-function initDetailAddToCartInteractions() {
-  const mount = document.getElementById("product-detail-mount");
-  if (mount && window.DazzleAddToCartAnim) {
-    window.DazzleAddToCartAnim.registerContainer(mount);
+  if (!btn) return;
+  const target = (nextState === "loading" || nextState === "success") ? nextState : "idle";
+  btn.dataset.state = target;
+  const idleLabel = btn.querySelector(".detail-atc-label-idle");
+  const okLabel = btn.querySelector(".detail-atc-label-success");
+  if (idleLabel) idleLabel.setAttribute("aria-hidden", target === "success" ? "true" : "false");
+  if (okLabel) okLabel.setAttribute("aria-hidden", target === "success" ? "false" : "true");
+  if (target === "loading") {
+    btn.setAttribute("aria-busy", "true");
+  } else {
+    btn.removeAttribute("aria-busy");
   }
 }
 
 async function handleDetailAddToCart() {
   if (!currentProduct || _detailAtcBusy) return;
   const btn = document.getElementById("detail-add-to-cart-btn");
-  if (!btn || !window.DazzleAddToCartAnim) return;
+  if (!btn || btn.disabled || btn.classList.contains("is-out-of-stock")) return;
+
+  if (_detailAtcResetTimer) {
+    clearTimeout(_detailAtcResetTimer);
+    _detailAtcResetTimer = null;
+  }
+  if (_detailAtcLockTimer) {
+    clearTimeout(_detailAtcLockTimer);
+    _detailAtcLockTimer = null;
+  }
 
   const variantColor = selectedColorVariant ? selectedColorVariant.color : null;
   const variantImg = selectedColorVariant ? selectedColorVariant.img : null;
 
   _detailAtcBusy = true;
+  btn.setAttribute("aria-busy", "true");
+
+  let added = false;
+  let wasAsync = false;
   try {
-    return await window.DazzleAddToCartAnim.trigger(
-      btn,
-      () => addToCart(currentProduct.id, currentQuantity, variantColor, variantImg),
-      {
-        setDisabled: true,
-        isOutOfStock: () => !currentProduct || currentProduct.inStock === false
-      }
-    );
-  } finally {
-    _detailAtcBusy = false;
+    const raw = addToCart(currentProduct.id, currentQuantity, variantColor, variantImg);
+    if (raw && typeof raw.then === "function") {
+      wasAsync = true;
+      setDetailAtcState("loading");
+      added = Boolean(await raw);
+    } else {
+      added = Boolean(raw);
+    }
+  } catch (err) {
+    console.error("Add to cart error:", err);
+    added = false;
   }
+
+  if (!added) {
+    _detailAtcBusy = false;
+    setDetailAtcState("idle");
+    btn.disabled = !currentProduct || currentProduct.inStock === false;
+    return;
+  }
+
+  // Brief tap shimmer only on coarse/non-hover devices
+  if (window.matchMedia && window.matchMedia("(hover: none), (pointer: coarse)").matches && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    btn.classList.remove("is-touch-shimmer");
+    void btn.offsetWidth;
+    btn.classList.add("is-touch-shimmer");
+    setTimeout(() => btn.classList.remove("is-touch-shimmer"), 800);
+  }
+
+  setDetailAtcState("success");
+
+  // Guard against accidental double-clicks during transition without breaking intentional repeat adds
+  if (wasAsync) {
+    _detailAtcBusy = false;
+  } else {
+    _detailAtcLockTimer = setTimeout(() => {
+      _detailAtcLockTimer = null;
+      _detailAtcBusy = false;
+    }, 260);
+  }
+
+  _detailAtcResetTimer = setTimeout(() => {
+    _detailAtcResetTimer = null;
+    if (!_detailAtcBusy) setDetailAtcState("idle");
+  }, 1700);
 }
 
 function handleDetailBuyNow() {
@@ -765,8 +815,19 @@ function renderProductDetails() {
         <!-- Actions -->
         <div class="detail-actions-stack">
           <div class="detail-primary-cta-col">
-            <button type="button" id="detail-add-to-cart-btn" class="btn btn-gold detail-add-to-cart-btn atc-animated-btn${!currentProduct.inStock ? ' is-out-of-stock' : ''}" onclick="handleDetailAddToCart()" ${!currentProduct.inStock ? 'disabled aria-disabled="true"' : ''} data-state="idle">
-              ${window.DazzleAddToCartAnim ? window.DazzleAddToCartAnim.buttonContentHTML({ inStock: currentProduct.inStock, includeBagIcon: true }) : (currentProduct.inStock ? 'Add to Cart' : 'Out of Stock')}
+            <button type="button" id="detail-add-to-cart-btn" class="btn btn-gold detail-add-to-cart-btn${!currentProduct.inStock ? ' is-out-of-stock' : ''}" onclick="handleDetailAddToCart()" ${!currentProduct.inStock ? 'disabled aria-disabled="true"' : ''} data-state="idle">
+              <span class="detail-atc-shimmer" aria-hidden="true"></span>
+              <span class="detail-atc-inner">
+                <span class="detail-atc-icon-slot" aria-hidden="true">
+                  <i class="fa fa-shopping-bag detail-atc-bag"></i>
+                  <span class="detail-atc-spinner"></span>
+                  <i class="fa fa-check detail-atc-check"></i>
+                </span>
+                <span class="detail-atc-label-slot">
+                  <span class="detail-atc-label detail-atc-label-idle">${currentProduct.inStock ? 'Add to Cart' : 'Out of Stock'}</span>
+                  <span class="detail-atc-label detail-atc-label-success" aria-hidden="true">Added to Bag</span>
+                </span>
+              </span>
             </button>
             <button type="button" class="btn btn-whatsapp detail-whatsapp-btn" onclick="handleDetailOrderOnWhatsApp(event)" aria-label="Order ${escapeHtml(currentProduct.name)} on WhatsApp">
               <i class="fab fa-whatsapp" aria-hidden="true"></i>
@@ -807,7 +868,14 @@ function renderProductDetails() {
     el.addEventListener("click", () => switchGalleryImage(el, el.dataset.img));
   });
   _detailAtcBusy = false;
-  initDetailAddToCartInteractions();
+  if (_detailAtcResetTimer) {
+    clearTimeout(_detailAtcResetTimer);
+    _detailAtcResetTimer = null;
+  }
+  if (_detailAtcLockTimer) {
+    clearTimeout(_detailAtcLockTimer);
+    _detailAtcLockTimer = null;
+  }
 
   // Render Reviews
   const reviewsEl = document.getElementById("product-reviews-grid");
