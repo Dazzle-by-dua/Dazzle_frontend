@@ -248,6 +248,7 @@ function selectProductColour(idx) {
   if (!currentColorVariants || !currentColorVariants[idx]) return;
   const cv = currentColorVariants[idx];
   selectedColorVariant = cv;
+  if (!_detailAtcBusy) setDetailAtcState("idle");
 
   // Highlight active colour thumbnail
   document.querySelectorAll(".colour-thumb-item").forEach((el, i) => {
@@ -359,11 +360,196 @@ function switchGalleryImage(thumb, src) {
   }
 }
 
-function handleDetailAddToCart() {
-  if (!currentProduct) return;
+let _detailAtcBusy = false;
+let _detailAtcResetTimer = null;
+let _detailMagneticAbort = null;
+
+function setDetailAtcState(nextState) {
+  const btn = document.getElementById("detail-add-to-cart-btn");
+  if (!btn) return;
+  const target = (nextState === "loading" || nextState === "success") ? nextState : "idle";
+  btn.dataset.state = target;
+  const idleEl = btn.querySelector(".atc-state-idle");
+  const loadEl = btn.querySelector(".atc-state-loading");
+  const okEl = btn.querySelector(".atc-state-success");
+  if (idleEl) idleEl.setAttribute("aria-hidden", target === "idle" ? "false" : "true");
+  if (loadEl) loadEl.setAttribute("aria-hidden", target === "loading" ? "false" : "true");
+  if (okEl) okEl.setAttribute("aria-hidden", target === "success" ? "false" : "true");
+  if (target === "loading") {
+    btn.setAttribute("aria-busy", "true");
+  } else {
+    btn.removeAttribute("aria-busy");
+  }
+}
+
+function initDetailAddToCartInteractions() {
+  if (_detailMagneticAbort) {
+    _detailMagneticAbort.abort();
+    _detailMagneticAbort = null;
+  }
+  const btn = document.getElementById("detail-add-to-cart-btn");
+  if (!btn) return;
+
+  const ac = new AbortController();
+  _detailMagneticAbort = ac;
+  const signal = ac.signal;
+
+  const canMagnetic = () => {
+    if (!btn.isConnected || btn.disabled || btn.classList.contains("is-out-of-stock")) return false;
+    const fineHover = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return Boolean(fineHover && !reduced);
+  };
+
+  let curX = 0;
+  let curY = 0;
+  let targetX = 0;
+  let targetY = 0;
+  let rafId = null;
+  let wasNear = false;
+
+  const step = () => {
+    curX += (targetX - curX) * 0.18;
+    curY += (targetY - curY) * 0.18;
+    if (Math.abs(targetX - curX) < 0.05 && Math.abs(targetY - curY) < 0.05) {
+      curX = targetX;
+      curY = targetY;
+    }
+    btn.style.setProperty("--mag-x", `${curX.toFixed(2)}px`);
+    btn.style.setProperty("--mag-y", `${curY.toFixed(2)}px`);
+    if (curX !== targetX || curY !== targetY) {
+      rafId = requestAnimationFrame(step);
+    } else {
+      rafId = null;
+      if (targetX === 0 && targetY === 0) {
+        btn.classList.remove("is-magnetic-active");
+      }
+    }
+  };
+
+  const schedule = () => {
+    if (!rafId) rafId = requestAnimationFrame(step);
+  };
+
+  const resetMagnetic = () => {
+    wasNear = false;
+    if (targetX === 0 && targetY === 0 && curX === 0 && curY === 0) return;
+    targetX = 0;
+    targetY = 0;
+    schedule();
+  };
+
+  document.addEventListener("pointermove", (e) => {
+    if ((e.pointerType && e.pointerType !== "mouse") || !canMagnetic()) {
+      if (wasNear) resetMagnetic();
+      return;
+    }
+    const rect = btn.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    // Subtract current offset so coordinates match the button's resting geometry
+    const restLeft = rect.left - curX;
+    const restTop = rect.top - curY;
+    const centerX = restLeft + rect.width / 2;
+    const centerY = restTop + rect.height / 2;
+    const halo = 26;
+    const near =
+      e.clientX >= restLeft - halo &&
+      e.clientX <= restLeft + rect.width + halo &&
+      e.clientY >= restTop - halo &&
+      e.clientY <= restTop + rect.height + halo;
+
+    if (!near) {
+      if (wasNear) resetMagnetic();
+      return;
+    }
+
+    wasNear = true;
+    const normX = Math.max(-1, Math.min(1, (e.clientX - centerX) / (rect.width / 2 + halo)));
+    const normY = Math.max(-1, Math.min(1, (e.clientY - centerY) / (rect.height / 2 + halo)));
+    targetX = normX * 5;
+    targetY = normY * 4;
+    btn.classList.add("is-magnetic-active");
+    schedule();
+  }, { signal, passive: true });
+
+  document.addEventListener("pointerleave", resetMagnetic, { signal });
+  window.addEventListener("blur", resetMagnetic, { signal });
+  ac.signal.addEventListener("abort", () => {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  });
+}
+
+async function handleDetailAddToCart() {
+  if (!currentProduct || _detailAtcBusy) return;
+  const btn = document.getElementById("detail-add-to-cart-btn");
+  if (btn && (btn.disabled || btn.classList.contains("is-out-of-stock"))) return;
+
+  if (_detailAtcResetTimer) {
+    clearTimeout(_detailAtcResetTimer);
+    _detailAtcResetTimer = null;
+  }
+
+  // Trigger subtle touch shimmer only on coarse/non-hover pointers
+  if (btn && window.matchMedia && window.matchMedia("(hover: none), (pointer: coarse)").matches && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    btn.classList.remove("is-touch-shimmer");
+    void btn.offsetWidth;
+    btn.classList.add("is-touch-shimmer");
+    setTimeout(() => btn.classList.remove("is-touch-shimmer"), 800);
+  }
+
   const variantColor = selectedColorVariant ? selectedColorVariant.color : null;
   const variantImg = selectedColorVariant ? selectedColorVariant.img : null;
-  addToCart(currentProduct.id, currentQuantity, variantColor, variantImg);
+
+  _detailAtcBusy = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.style.setProperty("--mag-x", "0px");
+    btn.style.setProperty("--mag-y", "0px");
+    btn.classList.remove("is-magnetic-active");
+  }
+  setDetailAtcState("loading");
+
+  const startedAt = Date.now();
+  let added = false;
+  try {
+    const raw = addToCart(currentProduct.id, currentQuantity, variantColor, variantImg);
+    added = (raw && typeof raw.then === "function") ? await raw : raw;
+  } catch (err) {
+    console.error("Add to cart error:", err);
+    added = false;
+  }
+
+  if (!added) {
+    _detailAtcBusy = false;
+    const activeBtn = document.getElementById("detail-add-to-cart-btn");
+    if (activeBtn) {
+      activeBtn.disabled = !currentProduct || currentProduct.inStock === false;
+    }
+    setDetailAtcState("idle");
+    return;
+  }
+
+  const minLoadingMs = (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) ? 0 : 220;
+  const remaining = Math.max(0, minLoadingMs - (Date.now() - startedAt));
+  if (remaining > 0) {
+    await new Promise((resolve) => setTimeout(resolve, remaining));
+  }
+
+  _detailAtcBusy = false;
+  const activeBtn = document.getElementById("detail-add-to-cart-btn");
+  if (activeBtn) {
+    activeBtn.disabled = !currentProduct || currentProduct.inStock === false;
+  }
+  setDetailAtcState("success");
+
+  _detailAtcResetTimer = setTimeout(() => {
+    _detailAtcResetTimer = null;
+    if (!_detailAtcBusy) setDetailAtcState("idle");
+  }, 1650);
 }
 
 function handleDetailBuyNow() {
@@ -732,8 +918,22 @@ function renderProductDetails() {
         <!-- Actions -->
         <div class="detail-actions-stack">
           <div class="detail-primary-cta-col">
-            <button type="button" class="btn btn-gold" onclick="handleDetailAddToCart()" ${!currentProduct.inStock ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''}>
-              <i class="fa fa-shopping-bag"></i>&nbsp; ${currentProduct.inStock ? 'Add to Cart' : 'Out of Stock'}
+            <button type="button" id="detail-add-to-cart-btn" class="btn btn-gold detail-add-to-cart-btn${!currentProduct.inStock ? ' is-out-of-stock' : ''}" onclick="handleDetailAddToCart()" ${!currentProduct.inStock ? 'disabled aria-disabled="true"' : ''} data-state="idle">
+              <span class="atc-shimmer" aria-hidden="true"></span>
+              <span class="atc-content">
+                <span class="atc-state atc-state-idle">
+                  <i class="fa fa-shopping-bag" aria-hidden="true"></i>
+                  <span>${currentProduct.inStock ? 'Add to Cart' : 'Out of Stock'}</span>
+                </span>
+                <span class="atc-state atc-state-loading" aria-hidden="true">
+                  <span class="atc-spinner" aria-hidden="true"></span>
+                  <span>Adding...</span>
+                </span>
+                <span class="atc-state atc-state-success" aria-hidden="true">
+                  <i class="fa fa-check" aria-hidden="true"></i>
+                  <span>Added to Bag</span>
+                </span>
+              </span>
             </button>
             <button type="button" class="btn btn-whatsapp detail-whatsapp-btn" onclick="handleDetailOrderOnWhatsApp(event)" aria-label="Order ${escapeHtml(currentProduct.name)} on WhatsApp">
               <i class="fab fa-whatsapp" aria-hidden="true"></i>
@@ -773,6 +973,12 @@ function renderProductDetails() {
   mount.querySelectorAll(".js-gallery-thumb").forEach(el => {
     el.addEventListener("click", () => switchGalleryImage(el, el.dataset.img));
   });
+  _detailAtcBusy = false;
+  if (_detailAtcResetTimer) {
+    clearTimeout(_detailAtcResetTimer);
+    _detailAtcResetTimer = null;
+  }
+  initDetailAddToCartInteractions();
 
   // Render Reviews
   const reviewsEl = document.getElementById("product-reviews-grid");
