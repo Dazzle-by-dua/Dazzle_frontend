@@ -2083,8 +2083,247 @@ window.DazzleWhatsApp = {
 };
 window.orderOnWhatsApp = orderOnWhatsApp;
 
+// ---- Shared Premium Add-to-Cart Button Animation Controller ----
+const DazzleAddToCartAnim = (() => {
+  const _buttons = new Set();
+  const _stateMap = new WeakMap();
+  let _listenersBound = false;
+  let _rafId = null;
+
+  function _canMagneticForButton(btn) {
+    if (!btn || !btn.isConnected || btn.disabled || btn.classList.contains("is-out-of-stock")) return false;
+    if (btn.dataset.state === "loading" || btn.dataset.atcBusy === "1") return false;
+    const fineHover = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return Boolean(fineHover && !reduced);
+  }
+
+  function _getMotionState(btn) {
+    let st = _stateMap.get(btn);
+    if (!st) {
+      st = { curX: 0, curY: 0, targetX: 0, targetY: 0, wasNear: false, busy: false, resetTimer: null };
+      _stateMap.set(btn, st);
+    }
+    return st;
+  }
+
+  function _stepAll() {
+    let keepRunning = false;
+    for (const btn of Array.from(_buttons)) {
+      if (!btn.isConnected) {
+        _buttons.delete(btn);
+        continue;
+      }
+      const st = _getMotionState(btn);
+      st.curX += (st.targetX - st.curX) * 0.18;
+      st.curY += (st.targetY - st.curY) * 0.18;
+      if (Math.abs(st.targetX - st.curX) < 0.05 && Math.abs(st.targetY - st.curY) < 0.05) {
+        st.curX = st.targetX;
+        st.curY = st.targetY;
+      }
+      btn.style.setProperty("--mag-x", `${st.curX.toFixed(2)}px`);
+      btn.style.setProperty("--mag-y", `${st.curY.toFixed(2)}px`);
+      if (st.curX !== st.targetX || st.curY !== st.targetY) {
+        keepRunning = true;
+      } else if (st.targetX === 0 && st.targetY === 0) {
+        btn.classList.remove("is-magnetic-active");
+      }
+    }
+    if (keepRunning) {
+      _rafId = requestAnimationFrame(_stepAll);
+    } else {
+      _rafId = null;
+    }
+  }
+
+  function _schedule() {
+    if (!_rafId) _rafId = requestAnimationFrame(_stepAll);
+  }
+
+  function _resetButton(btn) {
+    const st = _getMotionState(btn);
+    st.wasNear = false;
+    if (st.targetX === 0 && st.targetY === 0 && st.curX === 0 && st.curY === 0) return;
+    st.targetX = 0;
+    st.targetY = 0;
+    _schedule();
+  }
+
+  function _resetAll() {
+    for (const btn of Array.from(_buttons)) {
+      if (!btn.isConnected) {
+        _buttons.delete(btn);
+        continue;
+      }
+      _resetButton(btn);
+    }
+  }
+
+  function _bindGlobalListeners() {
+    if (_listenersBound || typeof document === "undefined") return;
+    _listenersBound = true;
+
+    document.addEventListener("pointermove", (e) => {
+      if (_buttons.size === 0) return;
+      if (e.pointerType && e.pointerType !== "mouse") {
+        _resetAll();
+        return;
+      }
+      for (const btn of Array.from(_buttons)) {
+        if (!btn.isConnected) {
+          _buttons.delete(btn);
+          continue;
+        }
+        const st = _getMotionState(btn);
+        if (!_canMagneticForButton(btn)) {
+          if (st.wasNear) _resetButton(btn);
+          continue;
+        }
+        const rect = btn.getBoundingClientRect();
+        if (!rect.width || !rect.height) continue;
+
+        const restLeft = rect.left - st.curX;
+        const restTop = rect.top - st.curY;
+        const halo = 26;
+        const near =
+          e.clientX >= restLeft - halo &&
+          e.clientX <= restLeft + rect.width + halo &&
+          e.clientY >= restTop - halo &&
+          e.clientY <= restTop + rect.height + halo;
+
+        if (!near) {
+          if (st.wasNear) _resetButton(btn);
+          continue;
+        }
+
+        const centerX = restLeft + rect.width / 2;
+        const centerY = restTop + rect.height / 2;
+        const normX = Math.max(-1, Math.min(1, (e.clientX - centerX) / (rect.width / 2 + halo)));
+        const normY = Math.max(-1, Math.min(1, (e.clientY - centerY) / (rect.height / 2 + halo)));
+        st.wasNear = true;
+        st.targetX = normX * 5;
+        st.targetY = normY * 4;
+        btn.classList.add("is-magnetic-active");
+        _schedule();
+      }
+    }, { passive: true });
+
+    document.addEventListener("pointerleave", _resetAll);
+    window.addEventListener("blur", _resetAll);
+  }
+
+  function buttonContentHTML({ inStock = true, includeBagIcon = false } = {}) {
+    const idleLabel = inStock ? "Add to Cart" : "Out of Stock";
+    const bagIcon = includeBagIcon ? '<i class="fa fa-shopping-bag" aria-hidden="true"></i>' : "";
+    return `<span class="atc-shimmer" aria-hidden="true"></span><span class="atc-content"><span class="atc-state atc-state-idle">${bagIcon}<span>${idleLabel}</span></span><span class="atc-state atc-state-loading" aria-hidden="true"><span class="atc-spinner" aria-hidden="true"></span><span>Adding...</span></span><span class="atc-state atc-state-success" aria-hidden="true"><i class="fa fa-check" aria-hidden="true"></i><span>Added to Bag</span></span></span>`;
+  }
+
+  function setState(btn, nextState) {
+    if (!btn) return;
+    const target = (nextState === "loading" || nextState === "success") ? nextState : "idle";
+    btn.dataset.state = target;
+    const idleEl = btn.querySelector(".atc-state-idle");
+    const loadEl = btn.querySelector(".atc-state-loading");
+    const okEl = btn.querySelector(".atc-state-success");
+    if (idleEl) idleEl.setAttribute("aria-hidden", target === "idle" ? "false" : "true");
+    if (loadEl) loadEl.setAttribute("aria-hidden", target === "loading" ? "false" : "true");
+    if (okEl) okEl.setAttribute("aria-hidden", target === "success" ? "false" : "true");
+    if (target === "loading") {
+      btn.setAttribute("aria-busy", "true");
+    } else {
+      btn.removeAttribute("aria-busy");
+    }
+  }
+
+  function registerContainer(rootEl) {
+    if (!rootEl || typeof rootEl.querySelectorAll !== "function") return;
+    _bindGlobalListeners();
+    rootEl.querySelectorAll(".atc-animated-btn").forEach((btn) => {
+      _getMotionState(btn);
+      _buttons.add(btn);
+    });
+  }
+
+  async function trigger(btn, addFn, options = {}) {
+    if (!btn || typeof addFn !== "function") return false;
+    if (btn.disabled || btn.classList.contains("is-out-of-stock")) return false;
+    const st = _getMotionState(btn);
+    if (st.busy || btn.dataset.atcBusy === "1") return false;
+
+    if (st.resetTimer) {
+      clearTimeout(st.resetTimer);
+      st.resetTimer = null;
+    }
+
+    if (window.matchMedia && window.matchMedia("(hover: none), (pointer: coarse)").matches && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      btn.classList.remove("is-touch-shimmer");
+      void btn.offsetWidth;
+      btn.classList.add("is-touch-shimmer");
+      setTimeout(() => btn.classList.remove("is-touch-shimmer"), 800);
+    }
+
+    st.busy = true;
+    btn.dataset.atcBusy = "1";
+    st.wasNear = false;
+    st.curX = 0;
+    st.curY = 0;
+    st.targetX = 0;
+    st.targetY = 0;
+    btn.style.setProperty("--mag-x", "0px");
+    btn.style.setProperty("--mag-y", "0px");
+    btn.classList.remove("is-magnetic-active");
+    if (options.setDisabled) {
+      btn.disabled = true;
+    }
+    setState(btn, "loading");
+
+    const startedAt = Date.now();
+    let added = false;
+    try {
+      const raw = addFn();
+      added = (raw && typeof raw.then === "function") ? await raw : Boolean(raw);
+    } catch (err) {
+      console.error("Add to cart error:", err);
+      added = false;
+    }
+
+    if (!added) {
+      st.busy = false;
+      delete btn.dataset.atcBusy;
+      if (options.setDisabled) {
+        btn.disabled = typeof options.isOutOfStock === "function" ? Boolean(options.isOutOfStock()) : false;
+      }
+      setState(btn, "idle");
+      return false;
+    }
+
+    const minLoadingMs = (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) ? 0 : 220;
+    const remaining = Math.max(0, minLoadingMs - (Date.now() - startedAt));
+    if (remaining > 0) {
+      await new Promise((resolve) => setTimeout(resolve, remaining));
+    }
+
+    st.busy = false;
+    delete btn.dataset.atcBusy;
+    if (options.setDisabled) {
+      btn.disabled = typeof options.isOutOfStock === "function" ? Boolean(options.isOutOfStock()) : false;
+    }
+    setState(btn, "success");
+
+    st.resetTimer = setTimeout(() => {
+      st.resetTimer = null;
+      if (!st.busy && btn.isConnected) setState(btn, "idle");
+    }, 1650);
+    return true;
+  }
+
+  return { buttonContentHTML, setState, registerContainer, trigger };
+})();
+window.DazzleAddToCartAnim = DazzleAddToCartAnim;
+
 // ---- Product Card HTML ----
-function productCardHTML(p) {
+function productCardHTML(p, options = {}) {
+  const useAnimatedAtc = Boolean(options && typeof options === "object" && options.animatedAddToCart === true);
   const rawId = String(p.id ?? "");
   const attrId = escapeHtml(rawId);
   const encodedId = encodeURIComponent(rawId);
@@ -2142,7 +2381,9 @@ function productCardHTML(p) {
         <span class="product-price">₹${Number(p.price || 0).toLocaleString()}</span>
         ${actualPrice > sellingPrice ? `<span class="product-price-old">₹${Number(p.oldPrice || 0).toLocaleString()}</span>` : ""}
       </div>
-      <button type="button" class="btn btn-dark btn-sm" data-id="${attrId}" onclick="event.stopPropagation();addToCart(this.dataset.id)" ${!p.inStock ? "disabled style='opacity:.5;cursor:not-allowed'" : ""}>${!p.inStock ? "Out of Stock" : "Add to Cart"}</button>
+      ${useAnimatedAtc
+        ? `<button type="button" class="btn btn-dark btn-sm atc-animated-btn${!p.inStock ? " is-out-of-stock" : ""}" data-id="${attrId}" data-state="idle" onclick="event.stopPropagation();DazzleAddToCartAnim.trigger(this, () => addToCart(this.dataset.id))" ${!p.inStock ? "disabled aria-disabled=\"true\"" : ""}>${DazzleAddToCartAnim.buttonContentHTML({ inStock: p.inStock, includeBagIcon: false })}</button>`
+        : `<button type="button" class="btn btn-dark btn-sm" data-id="${attrId}" onclick="event.stopPropagation();addToCart(this.dataset.id)" ${!p.inStock ? "disabled style='opacity:.5;cursor:not-allowed'" : ""}>${!p.inStock ? "Out of Stock" : "Add to Cart"}</button>`}
     </div>
   </div>`;
 }

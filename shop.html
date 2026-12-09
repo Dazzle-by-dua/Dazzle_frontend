@@ -594,7 +594,10 @@ function renderShop() {
     if (emptyEl) emptyEl.style.display = 'block';
   } else {
     if (emptyEl) emptyEl.style.display = 'none';
-    grid.innerHTML = paginated.map(productCardHTML).join('');
+    grid.innerHTML = paginated.map(p => productCardHTML(p, { animatedAddToCart: true })).join('');
+    if (window.DazzleAddToCartAnim && typeof window.DazzleAddToCartAnim.registerContainer === 'function') {
+      window.DazzleAddToCartAnim.registerContainer(grid);
+    }
   }
 
   // Trigger GA4 view_item_list safely
