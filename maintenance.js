@@ -107,6 +107,12 @@
       "#" + SCREEN_ID + "{width:100%;max-width:620px;padding:clamp(1.25rem,4vw,2rem);box-sizing:border-box;font-family:'Montserrat',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1A1A1A;}" +
       "#" + SCREEN_ID + " .dm-card{background:#FFFDF8;border:1px solid rgba(212,175,124,0.45);border-radius:18px;box-shadow:0 20px 56px rgba(139,107,35,0.12);padding:clamp(2rem,5vw,3.5rem) clamp(1.35rem,5vw,3rem);text-align:center;position:relative;overflow:hidden;}" +
       "#" + SCREEN_ID + " .dm-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,transparent,#D4AF7C,transparent);}" +
+      "#" + SCREEN_ID + " .dm-logo{display:block;width:clamp(68px,16vw,96px);height:clamp(68px,16vw,96px);max-width:100%;margin:0 auto 1rem;object-fit:contain;border-radius:50%;padding:4px;background:#FFFFFF;border:1px solid rgba(212,175,124,0.55);box-shadow:0 4px 14px rgba(139,107,35,0.08);box-sizing:border-box;}" +
+      "#" + SCREEN_ID + " .dm-contact{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.45rem;margin:0 auto 1.25rem;text-align:center;max-width:100%;}" +
+      "#" + SCREEN_ID + " .dm-contact-label{font-size:0.82rem;line-height:1.45;color:#5A554E;margin:0;letter-spacing:0.01em;}" +
+      "#" + SCREEN_ID + " .dm-ig-link{display:inline-flex;align-items:center;justify-content:center;gap:0.45rem;padding:0.42rem 0.95rem;border-radius:999px;background:rgba(212,175,124,0.12);border:1px solid rgba(212,175,124,0.45);color:#8B6B23;font-size:0.86rem;font-weight:600;text-decoration:none;transition:background 0.2s ease,border-color 0.2s ease,color 0.2s ease;max-width:100%;overflow-wrap:anywhere;box-sizing:border-box;}" +
+      "#" + SCREEN_ID + " .dm-ig-link:hover,#" + SCREEN_ID + " .dm-ig-link:focus-visible{background:rgba(212,175,124,0.22);border-color:#B99461;color:#6E5217;outline:none;}" +
+      "#" + SCREEN_ID + " .dm-ig-icon{width:16px;height:16px;flex-shrink:0;color:#B99461;display:block;}" +
       "#" + SCREEN_ID + " .dm-divider{width:44px;height:1px;background:rgba(212,175,124,0.65);margin:0 auto 1.4rem;}" +
       "#" + SCREEN_ID + " .dm-title{font-family:'Playfair Display',Georgia,serif;font-size:clamp(1.65rem,4.5vw,2.4rem);font-weight:600;color:#1A1A1A;line-height:1.22;margin:0 0 1.1rem;overflow-wrap:anywhere;}" +
       "#" + SCREEN_ID + " .dm-copy{font-size:0.96rem;line-height:1.75;color:#5A554E;margin:0 0 0.85rem;white-space:pre-line;overflow-wrap:anywhere;}" +
@@ -144,10 +150,77 @@
     };
   }
 
+  function createInstagramIconEl() {
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "dm-ig-icon");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.9");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+
+    var rect = document.createElementNS(ns, "rect");
+    rect.setAttribute("x", "2");
+    rect.setAttribute("y", "2");
+    rect.setAttribute("width", "20");
+    rect.setAttribute("height", "20");
+    rect.setAttribute("rx", "5");
+    rect.setAttribute("ry", "5");
+    svg.appendChild(rect);
+
+    var circle = document.createElementNS(ns, "circle");
+    circle.setAttribute("cx", "12");
+    circle.setAttribute("cy", "12");
+    circle.setAttribute("r", "4");
+    svg.appendChild(circle);
+
+    var dot = document.createElementNS(ns, "circle");
+    dot.setAttribute("cx", "17.5");
+    dot.setAttribute("cy", "6.5");
+    dot.setAttribute("r", "1");
+    dot.setAttribute("fill", "currentColor");
+    dot.setAttribute("stroke", "none");
+    svg.appendChild(dot);
+
+    return svg;
+  }
+
   function renderCardContent(card, msg) {
     while (card.firstChild) {
       card.removeChild(card.firstChild);
     }
+
+    var logo = document.createElement("img");
+    logo.className = "dm-logo";
+    logo.src = "logo.png";
+    logo.alt = "Dazzle by Dua Logo";
+    card.appendChild(logo);
+
+    var contact = document.createElement("div");
+    contact.className = "dm-contact";
+
+    var contactLabel = document.createElement("p");
+    contactLabel.className = "dm-contact-label";
+    contactLabel.textContent = "For any queries, reach out to us";
+    contact.appendChild(contactLabel);
+
+    var igLink = document.createElement("a");
+    igLink.className = "dm-ig-link";
+    igLink.href = "https://www.instagram.com/dazzle.by.dua/";
+    igLink.target = "_blank";
+    igLink.rel = "noopener noreferrer";
+    igLink.setAttribute("aria-label", "Reach out on Instagram @dazzle.by.dua");
+    igLink.appendChild(createInstagramIconEl());
+
+    var igHandle = document.createElement("span");
+    igHandle.textContent = "@dazzle.by.dua";
+    igLink.appendChild(igHandle);
+
+    contact.appendChild(igLink);
+    card.appendChild(contact);
 
     var divider = document.createElement("div");
     divider.className = "dm-divider";
