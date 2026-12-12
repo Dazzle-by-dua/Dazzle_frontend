@@ -26,17 +26,23 @@ window.AdminApp = window.AdminApp || {
   orderFilter: "all",
   orderSearch: "",
   reviewFilter: "all",
+  maintenanceMode: false,
+  _pendingMaintenanceState: null,
+  _togglingMaintenance: false,
 
   init() {
     this.setupNavigation();
     this.handleRouting();
     this.setupEventListeners();
+    this.maintenanceMode = Boolean((DazzleStore.getSettings() || {}).maintenanceMode);
     this.renderCurrentView();
     this.updateSidebarBadges();
+    this.refreshMaintenanceStatus({ silent: true });
 
     // Live sync with Render MongoDB backend
     if (window.DazzleStore && typeof window.DazzleStore.syncFromBackend === "function") {
       window.DazzleStore.syncFromBackend().then(() => {
+        this.maintenanceMode = Boolean((DazzleStore.getSettings() || {}).maintenanceMode);
         this.renderCurrentView();
         this.updateSidebarBadges();
       });
@@ -985,6 +991,7 @@ window.AdminApp = window.AdminApp || {
     if (ordersEl) ordersEl.textContent = `${orders.length} Orders (${pendingOrders} Pending)`;
     if (prodEl) prodEl.textContent = `${products.length} Items (${outOfStockCount} Out of Stock)`;
     if (ratingEl) ratingEl.textContent = `${avgRating} ★ (${reviews.length} Reviews)`;
+    this.syncMaintenanceUI();
 
     // Recent Orders Table
     const recentOrdersTable = document.getElementById("dash-recent-orders");
@@ -2719,10 +2726,181 @@ window.AdminApp = window.AdminApp || {
   },
 
   // ========================================================
-  // 11. SETTINGS & DATA BACKUP / RESET
+  // 11. SETTINGS, MAINTENANCE MODE & DATA BACKUP / RESET
   // ========================================================
+  async refreshMaintenanceStatus(options = {}) {
+    try {
+      if (window.DazzleStore && typeof DazzleStore.getMaintenanceStatus === "function") {
+        const res = await DazzleStore.getMaintenanceStatus();
+        if (res && typeof res.maintenanceMode === "boolean") {
+          this.maintenanceMode = res.maintenanceMode;
+          const cur = DazzleStore.getSettings();
+          DazzleStore._set(DazzleStore.KEYS.SETTINGS, { ...cur, maintenanceMode: this.maintenanceMode });
+          this.syncMaintenanceUI();
+        }
+      }
+    } catch (err) {
+      if (!options.silent) {
+        this.showMaintenanceFeedback(err.message || "Could not verify maintenance mode status.", "error");
+      }
+    }
+  },
+
+  syncMaintenanceUI() {
+    const isOn = Boolean(this.maintenanceMode);
+    const pairs = [
+      {
+        card: "dash-maintenance-card",
+        badge: "dash-maintenance-badge",
+        desc: "dash-maintenance-desc",
+        sw: "dash-maintenance-switch",
+        swLbl: "dash-maintenance-switch-label",
+        btn: "dash-maintenance-btn",
+        descOn: "Maintenance screen is currently shown to visitors and new customer orders are paused.",
+        descOff: "Storefront is currently live. Customers can browse products and place orders normally."
+      },
+      {
+        card: "settings-maintenance-card",
+        badge: "settings-maintenance-badge",
+        desc: "settings-maintenance-desc",
+        sw: "settings-maintenance-switch",
+        swLbl: "settings-maintenance-switch-label",
+        btn: "settings-maintenance-btn",
+        descOn: "Maintenance Mode is active: customer pages display the maintenance screen and new customer orders are paused. Admin access, Razorpay verification, webhooks, and existing orders remain unaffected.",
+        descOff: "When ON, customer-facing pages display the branded maintenance screen and new customer orders are paused. Admin access, Razorpay verification, webhooks, and existing orders remain unaffected."
+      }
+    ];
+
+    pairs.forEach(p => {
+      const card = document.getElementById(p.card);
+      const badge = document.getElementById(p.badge);
+      const desc = document.getElementById(p.desc);
+      const sw = document.getElementById(p.sw);
+      const swLbl = document.getElementById(p.swLbl);
+      const btn = document.getElementById(p.btn);
+
+      if (card) card.classList.toggle("is-active", isOn);
+      if (badge) {
+        badge.textContent = isOn ? "ON" : "OFF";
+        badge.classList.toggle("is-on", isOn);
+        badge.classList.toggle("is-off", !isOn);
+      }
+      if (desc) desc.textContent = isOn ? p.descOn : p.descOff;
+      if (sw) sw.checked = isOn;
+      if (swLbl) swLbl.textContent = isOn ? "ON" : "OFF";
+      if (btn) {
+        btn.className = isOn ? "btn btn-gold btn-sm" : "btn btn-outline btn-sm";
+        btn.innerHTML = isOn
+          ? '<i class="fa fa-check-circle"></i> Disable Maintenance Mode'
+          : '<i class="fa fa-power-off"></i> Enable Maintenance Mode';
+      }
+    });
+  },
+
+  showMaintenanceFeedback(msg, type = "success") {
+    const icon = type === "error" ? "fa-exclamation-circle" : "fa-check-circle";
+    ["dash-maintenance-feedback", "settings-maintenance-feedback"].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.className = `maintenance-feedback is-visible ${type === "error" ? "is-error" : "is-success"}`;
+      el.textContent = "";
+      const ic = document.createElement("i");
+      ic.className = `fa ${icon}`;
+      el.appendChild(ic);
+      el.appendChild(document.createTextNode(" " + String(msg || "")));
+    });
+  },
+
+  promptMaintenanceToggle(targetState) {
+    if (this._togglingMaintenance) return;
+    if (typeof AdminAuth !== "undefined" && !AdminAuth.isAuthenticated()) {
+      this.syncMaintenanceUI();
+      this.showToast("Authentication required to change Maintenance Mode.", "error");
+      return;
+    }
+
+    const desired = typeof targetState === "boolean" ? targetState : !this.maintenanceMode;
+    this._pendingMaintenanceState = desired;
+    // Reset visual switch state back to the persisted setting until admin confirms
+    this.syncMaintenanceUI();
+
+    const titleEl = document.getElementById("maint-confirm-title");
+    const msgEl = document.getElementById("maint-confirm-message");
+    const noteEl = document.getElementById("maint-confirm-note");
+    const submitBtn = document.getElementById("maint-confirm-submit");
+
+    if (desired) {
+      if (titleEl) titleEl.textContent = "Enable Maintenance Mode?";
+      if (msgEl) msgEl.textContent = "Are you sure you want to enable Maintenance Mode? All customer-facing pages will display the Dazzle by Dua maintenance screen and new customer orders will be paused.";
+      if (noteEl) noteEl.textContent = "Admin Panel login, existing order history, Razorpay verification callbacks, and webhooks will continue functioning normally.";
+      if (submitBtn) submitBtn.textContent = "Yes, Enable Maintenance Mode";
+    } else {
+      if (titleEl) titleEl.textContent = "Disable Maintenance Mode?";
+      if (msgEl) msgEl.textContent = "Are you sure you want to turn Maintenance Mode OFF? The website will immediately return to normal for all customers.";
+      if (noteEl) noteEl.textContent = "Customers will regain access without needing to clear browser cache or local storage.";
+      if (submitBtn) submitBtn.textContent = "Yes, Bring Website Live";
+    }
+    if (submitBtn) submitBtn.disabled = false;
+
+    const modal = document.getElementById("modal-maintenance-confirm");
+    if (modal) modal.classList.add("open");
+  },
+
+  cancelMaintenanceModal() {
+    this._pendingMaintenanceState = null;
+    this.closeModal("modal-maintenance-confirm");
+    this.syncMaintenanceUI();
+  },
+
+  async confirmMaintenanceToggle() {
+    if (this._togglingMaintenance) return;
+    if (typeof AdminAuth !== "undefined" && !AdminAuth.isAuthenticated()) {
+      this.cancelMaintenanceModal();
+      this.showToast("Admin session required to change Maintenance Mode.", "error");
+      return;
+    }
+
+    const nextState = typeof this._pendingMaintenanceState === "boolean"
+      ? this._pendingMaintenanceState
+      : !this.maintenanceMode;
+
+    const submitBtn = document.getElementById("maint-confirm-submit");
+    this._togglingMaintenance = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Updating...";
+    }
+
+    try {
+      const res = await DazzleStore.setMaintenanceMode(nextState);
+      this.maintenanceMode = Boolean(res && typeof res.maintenanceMode === "boolean" ? res.maintenanceMode : nextState);
+      this._pendingMaintenanceState = null;
+      this.closeModal("modal-maintenance-confirm");
+      this.syncMaintenanceUI();
+
+      const okMsg = this.maintenanceMode
+        ? "Maintenance Mode enabled — customer storefront is now paused."
+        : "Maintenance Mode disabled — customer storefront is now live.";
+      this.showMaintenanceFeedback(okMsg, "success");
+      this.showToast(`✦ ${okMsg}`);
+    } catch (err) {
+      this._pendingMaintenanceState = null;
+      this.closeModal("modal-maintenance-confirm");
+      this.syncMaintenanceUI();
+      const errMsg = (err && err.message) ? err.message : "Failed to update Maintenance Mode.";
+      this.showMaintenanceFeedback(errMsg, "error");
+      this.showToast(errMsg, "error");
+    } finally {
+      this._togglingMaintenance = false;
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  },
+
   renderSettings() {
     const s = DazzleStore.getSettings();
+    this.maintenanceMode = Boolean(s.maintenanceMode);
+    this.syncMaintenanceUI();
+    this.refreshMaintenanceStatus({ silent: true });
     document.getElementById("set-name").value = s.siteName || "Dazzle by Dua";
     document.getElementById("set-tagline").value = s.tagline || "Fine Jewellery";
     document.getElementById("set-email").value = s.email || "contact@dazzlebydua.com";
@@ -2744,13 +2922,18 @@ window.AdminApp = window.AdminApp || {
       address: document.getElementById("set-address").value.trim(),
       currency: document.getElementById("set-currency").value.trim(),
       freeShippingThreshold: parseInt(document.getElementById("set-freeship").value, 10) || 2500,
+      maintenanceMode: Boolean(this.maintenanceMode),
       social: {
         instagram: document.getElementById("set-instagram").value.trim(),
         whatsapp: document.getElementById("set-whatsapp").value.trim()
       }
     };
-    await DazzleStore.saveSettings(updated);
-    this.showToast("✦ Store settings saved to MongoDB successfully!");
+    try {
+      await DazzleStore.saveSettings(updated);
+      this.showToast("✦ Store settings saved to MongoDB successfully!");
+    } catch (err) {
+      this.showToast(err.message || "Failed to save store settings.", "error");
+    }
   },
 
   exportStoreData() {
@@ -2836,7 +3019,11 @@ window.AdminApp = window.AdminApp || {
     document.querySelectorAll(".modal-backdrop").forEach(backdrop => {
       backdrop.addEventListener("click", (e) => {
         if (e.target === backdrop) {
-          backdrop.classList.remove("open");
+          if (backdrop.id === "modal-maintenance-confirm") {
+            this.cancelMaintenanceModal();
+          } else {
+            backdrop.classList.remove("open");
+          }
         }
       });
     });

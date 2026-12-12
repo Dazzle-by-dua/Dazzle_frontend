@@ -699,10 +699,19 @@
     // Settings
     settings: {
       async get() {
-        return await request("/api/settings");
+        return await request(`/api/settings?_t=${Date.now()}`, { cache: "no-store" });
       },
       async update(settings) {
         return await request("/api/settings", { method: "PUT", body: settings });
+      },
+      async getMaintenance() {
+        return await request(`/api/settings/maintenance?_t=${Date.now()}`, { cache: "no-store" });
+      },
+      async setMaintenance(enabled) {
+        return await request("/api/settings/maintenance", {
+          method: "PATCH",
+          body: { maintenanceMode: Boolean(enabled) }
+        });
       }
     },
 

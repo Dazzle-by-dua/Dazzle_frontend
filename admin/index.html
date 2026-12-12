@@ -197,6 +197,33 @@
         </div>
       </div>
 
+      <!-- Storefront Maintenance Control -->
+      <div class="maintenance-card" id="dash-maintenance-card">
+        <div class="maintenance-row">
+          <div class="maintenance-info">
+            <div class="maintenance-icon"><i class="fa fa-tools"></i></div>
+            <div>
+              <div class="maintenance-title-line">
+                <span class="maintenance-title">Maintenance Mode</span>
+                <span class="maintenance-status-pill is-off" id="dash-maintenance-badge">OFF</span>
+              </div>
+              <p class="maintenance-desc" id="dash-maintenance-desc">Storefront is currently live. Customers can browse products and place orders normally.</p>
+            </div>
+          </div>
+          <div class="maintenance-actions">
+            <label class="form-switch" for="dash-maintenance-switch" title="Toggle Maintenance Mode">
+              <input type="checkbox" id="dash-maintenance-switch" style="display:none" onchange="AdminApp.promptMaintenanceToggle(this.checked)">
+              <span class="switch-toggle"></span>
+              <span style="font-size:0.78rem;font-weight:600" id="dash-maintenance-switch-label">OFF</span>
+            </label>
+            <button type="button" class="btn btn-outline btn-sm" id="dash-maintenance-btn" onclick="AdminApp.promptMaintenanceToggle()">
+              <i class="fa fa-power-off"></i> Enable Maintenance Mode
+            </button>
+          </div>
+        </div>
+        <div class="maintenance-feedback" id="dash-maintenance-feedback" role="status" aria-live="polite"></div>
+      </div>
+
       <!-- Stats Grid -->
       <div class="stats-grid">
         <div class="stat-widget">
@@ -960,6 +987,35 @@
       </div>
 
       <div class="settings-grid">
+        <!-- Website Maintenance Mode -->
+        <div class="card maintenance-card maintenance-settings-card" id="settings-maintenance-card">
+          <div class="maintenance-row">
+            <div class="maintenance-info">
+              <div class="maintenance-icon"><i class="fa fa-tools"></i></div>
+              <div>
+                <div class="maintenance-title-line">
+                  <span class="maintenance-title">Maintenance Mode</span>
+                  <span class="maintenance-status-pill is-off" id="settings-maintenance-badge">OFF</span>
+                </div>
+                <p class="maintenance-desc" id="settings-maintenance-desc">
+                  When ON, customer-facing pages display the branded maintenance screen and new customer orders are paused. Admin access, Razorpay verification, webhooks, and existing orders remain unaffected.
+                </p>
+              </div>
+            </div>
+            <div class="maintenance-actions">
+              <label class="form-switch" for="settings-maintenance-switch" title="Toggle Maintenance Mode">
+                <input type="checkbox" id="settings-maintenance-switch" style="display:none" onchange="AdminApp.promptMaintenanceToggle(this.checked)">
+                <span class="switch-toggle"></span>
+                <span style="font-size:0.78rem;font-weight:600" id="settings-maintenance-switch-label">OFF</span>
+              </label>
+              <button type="button" class="btn btn-outline btn-sm" id="settings-maintenance-btn" onclick="AdminApp.promptMaintenanceToggle()">
+                <i class="fa fa-power-off"></i> Enable Maintenance Mode
+              </button>
+            </div>
+          </div>
+          <div class="maintenance-feedback" id="settings-maintenance-feedback" role="status" aria-live="polite"></div>
+        </div>
+
         <!-- Brand & Store Details -->
         <div class="card">
           <div class="card-header">
@@ -1481,6 +1537,24 @@
     <div class="modal-footer">
       <button type="button" class="btn btn-outline" onclick="AdminApp.closeModal('modal-import')">Cancel</button>
       <button type="button" class="btn btn-gold" onclick="AdminApp.confirmImportData()">Restore Data Now</button>
+    </div>
+  </div>
+</div>
+
+<!-- 7. Maintenance Mode Confirmation Modal -->
+<div class="modal-backdrop" id="modal-maintenance-confirm">
+  <div class="modal-box" style="max-width:480px">
+    <div class="modal-header">
+      <h3 class="modal-title" id="maint-confirm-title">Enable Maintenance Mode?</h3>
+      <button type="button" class="modal-close-btn" onclick="AdminApp.cancelMaintenanceModal()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p id="maint-confirm-message" style="font-size:0.86rem;line-height:1.6;color:var(--text-main);margin-bottom:0.75rem"></p>
+      <p style="font-size:0.78rem;color:var(--text-muted);margin:0" id="maint-confirm-note"></p>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline" onclick="AdminApp.cancelMaintenanceModal()">Cancel</button>
+      <button type="button" class="btn btn-gold" id="maint-confirm-submit" onclick="AdminApp.confirmMaintenanceToggle()">Confirm</button>
     </div>
   </div>
 </div>

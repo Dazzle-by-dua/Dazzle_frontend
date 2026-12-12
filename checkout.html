@@ -21,6 +21,7 @@
 <title>Checkout — Dazzle by Dua</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="Complete your order — Dazzle by Dua secure checkout.">
+<script src="maintenance.js"></script>
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
@@ -2448,6 +2449,9 @@ async function handlePlaceOrder(e) {
 
   } catch (err) {
     console.error('Razorpay initialization error:', err);
+    if (err && err.status === 503 && window.DazzleMaintenance && typeof window.DazzleMaintenance.check === 'function') {
+      window.DazzleMaintenance.check();
+    }
     showPaymentAlert(`Unable to open Razorpay Checkout: ${err.message || err}. Please try again or contact store support.`, 'danger');
     if (submitBtn) submitBtn.disabled = false;
     if (icon) icon.className = 'fa fa-redo';

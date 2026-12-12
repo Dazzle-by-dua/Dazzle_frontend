@@ -450,6 +450,7 @@ const DEFAULT_SETTINGS = {
   currency: "₹",
   freeShippingThreshold: 2500,
   logoText: "Dazzle by Dua",
+  maintenanceMode: false,
   social: {
     instagram: "https://instagram.com/dazzle.by.dua",
     whatsapp: "https://wa.me/916309139498",
@@ -758,7 +759,7 @@ window.DazzleStore = window.DazzleStore || {
           this._fetchJsonWithRetry(`${API_BASE_URL}/api/reviews`, { timeoutMs: 12000, maxRetries: 1 }),
           this._fetchJsonWithRetry(`${API_BASE_URL}/api/offers`, { timeoutMs: 12000, maxRetries: 1 }),
           this._fetchJsonWithRetry(`${API_BASE_URL}/api/homepage`, { timeoutMs: 12000, maxRetries: 1 }),
-          this._fetchJsonWithRetry(`${API_BASE_URL}/api/settings`, { timeoutMs: 12000, maxRetries: 1 }),
+          this._fetchJsonWithRetry(`${API_BASE_URL}/api/settings?_t=${Date.now()}`, { timeoutMs: 12000, maxRetries: 1 }),
           this._fetchJsonWithRetry(`${API_BASE_URL}/api/navigation`, { timeoutMs: 12000, maxRetries: 1 }),
           this._fetchJsonWithRetry(`${API_BASE_URL}/api/pages`, { timeoutMs: 12000, maxRetries: 1 }),
           Promise.resolve(null), // /api/orders is admin-only; customer orders use GET /api/customer/orders instead
@@ -785,6 +786,9 @@ window.DazzleStore = window.DazzleStore || {
         }
         if (sets.status === "fulfilled" && sets.value) {
           this._set(this.KEYS.SETTINGS, sets.value);
+          if (typeof window !== "undefined" && !this._isAdminContext() && window.DazzleMaintenance && typeof window.DazzleMaintenance.applyStatus === "function") {
+            window.DazzleMaintenance.applyStatus(Boolean(sets.value.maintenanceMode));
+          }
         }
         if (nav.status === "fulfilled" && nav.value) {
           this._set(this.KEYS.NAVIGATION, nav.value);
@@ -1482,6 +1486,19 @@ window.DazzleStore = window.DazzleStore || {
     const res = await this._api('/api/settings', 'PUT', data);
     if (res) this._set(this.KEYS.SETTINGS, res);
     return res || data;
+  },
+  async getMaintenanceStatus() {
+    const res = await fetch(`${API_BASE_URL}/api/settings/maintenance?_t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`Failed to fetch maintenance status (${res.status})`);
+    return await res.json();
+  },
+  async setMaintenanceMode(enabled) {
+    const res = await this._api('/api/settings/maintenance', 'PATCH', { maintenanceMode: Boolean(enabled) });
+    if (res && typeof res.maintenanceMode === "boolean") {
+      const current = this.getSettings();
+      this._set(this.KEYS.SETTINGS, { ...current, maintenanceMode: res.maintenanceMode });
+    }
+    return res;
   },
 
   // Navigation
@@ -3837,6 +3854,9 @@ if (typeof window !== "undefined") {
       loadState();
       updateNavBadges();
       syncCartButtonStates();
+      if (window.DazzleMaintenance && typeof window.DazzleMaintenance.check === "function") {
+        window.DazzleMaintenance.check();
+      }
       if (window.DazzleStore && typeof window.DazzleStore.syncFromBackend === "function") {
         window.DazzleStore.syncFromBackend({ force: true }).then(() => refreshStorefrontUI({ fromBackgroundProductSync: true }));
       }
@@ -3846,6 +3866,9 @@ if (typeof window !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     const isAdminPage = String(window.location?.pathname || "").toLowerCase().includes("/admin");
     if (isAdminPage || document.visibilityState !== "visible" || !window.DazzleStore) return;
+    if (window.DazzleMaintenance && typeof window.DazzleMaintenance.check === "function") {
+      window.DazzleMaintenance.check();
+    }
     const staleMs = Date.now() - (window.DazzleStore._productsLastSyncedAt || 0);
     if (!window._dazzleProductsSynced || staleMs > 10000) {
       if (typeof window.DazzleStore.fetchFreshProducts === "function") {
