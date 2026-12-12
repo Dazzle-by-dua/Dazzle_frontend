@@ -451,6 +451,8 @@ const DEFAULT_SETTINGS = {
   freeShippingThreshold: 2500,
   logoText: "Dazzle by Dua",
   maintenanceMode: false,
+  maintenanceTemplate: "default",
+  maintenanceCustomMessage: null,
   social: {
     instagram: "https://instagram.com/dazzle.by.dua",
     whatsapp: "https://wa.me/916309139498",
@@ -787,7 +789,7 @@ window.DazzleStore = window.DazzleStore || {
         if (sets.status === "fulfilled" && sets.value) {
           this._set(this.KEYS.SETTINGS, sets.value);
           if (typeof window !== "undefined" && !this._isAdminContext() && window.DazzleMaintenance && typeof window.DazzleMaintenance.applyStatus === "function") {
-            window.DazzleMaintenance.applyStatus(Boolean(sets.value.maintenanceMode));
+            window.DazzleMaintenance.applyStatus(Boolean(sets.value.maintenanceMode), sets.value);
           }
         }
         if (nav.status === "fulfilled" && nav.value) {
@@ -1492,13 +1494,24 @@ window.DazzleStore = window.DazzleStore || {
     if (!res.ok) throw new Error(`Failed to fetch maintenance status (${res.status})`);
     return await res.json();
   },
-  async setMaintenanceMode(enabled) {
-    const res = await this._api('/api/settings/maintenance', 'PATCH', { maintenanceMode: Boolean(enabled) });
-    if (res && typeof res.maintenanceMode === "boolean") {
+  async saveMaintenanceConfig(payloadOrBool) {
+    const body = (typeof payloadOrBool === "object" && payloadOrBool !== null)
+      ? payloadOrBool
+      : { maintenanceMode: Boolean(payloadOrBool) };
+    const res = await this._api('/api/settings/maintenance', 'PATCH', body);
+    if (res && typeof res === "object") {
       const current = this.getSettings();
-      this._set(this.KEYS.SETTINGS, { ...current, maintenanceMode: res.maintenanceMode });
+      this._set(this.KEYS.SETTINGS, {
+        ...current,
+        maintenanceMode: typeof res.maintenanceMode === "boolean" ? res.maintenanceMode : Boolean(current.maintenanceMode),
+        maintenanceTemplate: res.maintenanceTemplate || current.maintenanceTemplate || "default",
+        maintenanceCustomMessage: res.maintenanceCustomMessage !== undefined ? res.maintenanceCustomMessage : (current.maintenanceCustomMessage || null)
+      });
     }
     return res;
+  },
+  async setMaintenanceMode(enabled) {
+    return await this.saveMaintenanceConfig(enabled);
   },
 
   // Navigation

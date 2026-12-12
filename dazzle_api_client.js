@@ -707,10 +707,13 @@
       async getMaintenance() {
         return await request(`/api/settings/maintenance?_t=${Date.now()}`, { cache: "no-store" });
       },
-      async setMaintenance(enabled) {
+      async setMaintenance(payloadOrBool) {
+        const body = (typeof payloadOrBool === "object" && payloadOrBool !== null)
+          ? payloadOrBool
+          : { maintenanceMode: Boolean(payloadOrBool) };
         return await request("/api/settings/maintenance", {
           method: "PATCH",
-          body: { maintenanceMode: Boolean(enabled) }
+          body
         });
       }
     },

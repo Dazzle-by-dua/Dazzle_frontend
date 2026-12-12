@@ -206,11 +206,18 @@
               <div class="maintenance-title-line">
                 <span class="maintenance-title">Maintenance Mode</span>
                 <span class="maintenance-status-pill is-off" id="dash-maintenance-badge">OFF</span>
+                <span class="maintenance-template-pill" id="dash-maintenance-tpl-badge">Template: Default Template</span>
               </div>
               <p class="maintenance-desc" id="dash-maintenance-desc">Storefront is currently live. Customers can browse products and place orders normally.</p>
             </div>
           </div>
           <div class="maintenance-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="dash-maintenance-preview-btn" onclick="AdminApp.openMaintenancePreview('active')">
+              <i class="fa fa-eye"></i> Preview
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.navigateTo('settings')">
+              <i class="fa fa-sliders-h"></i> Customize
+            </button>
             <label class="form-switch" for="dash-maintenance-switch" title="Toggle Maintenance Mode">
               <input type="checkbox" id="dash-maintenance-switch" style="display:none" onchange="AdminApp.promptMaintenanceToggle(this.checked)">
               <span class="switch-toggle"></span>
@@ -996,6 +1003,7 @@
                 <div class="maintenance-title-line">
                   <span class="maintenance-title">Maintenance Mode</span>
                   <span class="maintenance-status-pill is-off" id="settings-maintenance-badge">OFF</span>
+                  <span class="maintenance-template-pill" id="settings-maintenance-tpl-badge">Active: Default Template</span>
                 </div>
                 <p class="maintenance-desc" id="settings-maintenance-desc">
                   When ON, customer-facing pages display the branded maintenance screen and new customer orders are paused. Admin access, Razorpay verification, webhooks, and existing orders remain unaffected.
@@ -1012,6 +1020,78 @@
                 <i class="fa fa-power-off"></i> Enable Maintenance Mode
               </button>
             </div>
+          </div>
+
+          <!-- Template Selector & Custom Message Editor -->
+          <div class="maint-template-panel">
+            <div class="maint-section-head">
+              <span class="maint-section-label"><i class="fa fa-palette" style="color:var(--gold)"></i> Maintenance Message Template</span>
+              <div class="maint-controls-bar">
+                <button type="button" class="btn btn-outline btn-sm" id="maint-preview-btn" onclick="AdminApp.openMaintenancePreview('active')">
+                  <i class="fa fa-eye"></i> Preview Active
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" id="maint-restore-default-btn" onclick="AdminApp.restoreDefaultMaintenanceTemplate()">
+                  <i class="fa fa-undo"></i> Restore Default Template
+                </button>
+              </div>
+            </div>
+
+            <div class="maint-template-choices" role="radiogroup" aria-label="Maintenance Screen Template">
+              <button type="button" class="maint-tpl-option is-selected" id="maint-tpl-default-btn" onclick="AdminApp.selectMaintenanceTemplate('default')" aria-pressed="true">
+                <div class="maint-tpl-opt-top">
+                  <span class="maint-tpl-opt-name"><i class="fa fa-gem" style="color:var(--gold)"></i> Default Template</span>
+                  <span class="maint-tpl-opt-tag" id="maint-tpl-default-tag">Selected &bull; Built-in</span>
+                </div>
+                <div class="maint-tpl-opt-preview">Permanent built-in design: &ldquo;We&rsquo;re polishing things up!&rdquo; Never overwritten or deleted.</div>
+              </button>
+
+              <button type="button" class="maint-tpl-option" id="maint-tpl-custom-btn" onclick="AdminApp.selectMaintenanceTemplate('custom')" aria-pressed="false">
+                <div class="maint-tpl-opt-top">
+                  <span class="maint-tpl-opt-name"><i class="fa fa-pen-fancy" style="color:var(--gold)"></i> Custom Message</span>
+                  <span class="maint-tpl-opt-tag" id="maint-tpl-custom-tag">Not Saved Yet</span>
+                </div>
+                <div class="maint-tpl-opt-preview" id="maint-tpl-custom-summary">Create your own custom announcement using the Dazzle by Dua luxury layout.</div>
+              </button>
+            </div>
+
+            <form class="maint-custom-editor" id="maint-custom-form" onsubmit="AdminApp.saveCustomMaintenanceMessage(event)">
+              <div class="maint-custom-editor-head">
+                <div>
+                  <strong style="font-size:0.86rem;color:var(--text-main)">Custom Maintenance Message</strong>
+                  <div style="font-size:0.74rem;color:var(--text-muted)">Saved separately in MongoDB so switching to Default Template preserves your custom text.</div>
+                </div>
+                <span class="maintenance-template-pill" id="maint-custom-saved-pill" style="display:none">Saved &amp; Reusable</span>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label" for="maint-custom-heading">Main Heading <span class="req">*</span></label>
+                  <input type="text" class="form-control" id="maint-custom-heading" maxlength="200" placeholder="e.g., Curating New Arrivals for You">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="maint-custom-closing">Closing / Signature Text</label>
+                  <input type="text" class="form-control" id="maint-custom-closing" maxlength="200" placeholder="e.g., With love, Team Dazzle by Dua.">
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="maint-custom-desc">Description <span class="req">*</span></label>
+                <textarea class="form-textarea" id="maint-custom-desc" rows="2" maxlength="1000" placeholder="e.g., Our atelier is currently updating seasonal collections and handcrafted pieces."></textarea>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="maint-custom-extra">Additional Message</label>
+                <textarea class="form-textarea" id="maint-custom-extra" rows="2" maxlength="1000" placeholder="e.g., We will reopen shortly. Reach us on WhatsApp for urgent inquiries."></textarea>
+              </div>
+              <div class="maint-custom-actions">
+                <button type="submit" class="btn btn-gold btn-sm" id="maint-save-custom-btn">
+                  <i class="fa fa-save"></i> Save Custom Message
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" id="maint-preview-custom-btn" onclick="AdminApp.openMaintenancePreview('custom-draft')">
+                  <i class="fa fa-eye"></i> Preview Custom Message
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" id="maint-editor-restore-btn" onclick="AdminApp.restoreDefaultMaintenanceTemplate()">
+                  <i class="fa fa-undo"></i> Restore Default
+                </button>
+              </div>
+            </form>
           </div>
           <div class="maintenance-feedback" id="settings-maintenance-feedback" role="status" aria-live="polite"></div>
         </div>
@@ -1555,6 +1635,25 @@
     <div class="modal-footer">
       <button type="button" class="btn btn-outline" onclick="AdminApp.cancelMaintenanceModal()">Cancel</button>
       <button type="button" class="btn btn-gold" id="maint-confirm-submit" onclick="AdminApp.confirmMaintenanceToggle()">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- 8. Maintenance Screen Live Preview Modal -->
+<div class="modal-backdrop" id="modal-maintenance-preview">
+  <div class="modal-box" style="max-width:680px">
+    <div class="modal-header">
+      <h3 class="modal-title" id="maint-preview-modal-title">Maintenance Screen Preview</h3>
+      <button type="button" class="modal-close-btn" onclick="AdminApp.closeModal('modal-maintenance-preview')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="dm-preview-stage" id="maint-preview-stage">
+        <span class="maintenance-template-pill" id="maint-preview-source-pill">Default Template</span>
+        <div class="dm-card" id="maint-preview-card"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline" onclick="AdminApp.closeModal('modal-maintenance-preview')">Close Preview</button>
     </div>
   </div>
 </div>

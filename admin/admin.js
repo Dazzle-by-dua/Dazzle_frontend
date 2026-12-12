@@ -27,14 +27,24 @@ window.AdminApp = window.AdminApp || {
   orderSearch: "",
   reviewFilter: "all",
   maintenanceMode: false,
+  maintenanceTemplate: "default",
+  savedCustomMaintenanceMessage: null,
+  _customMaintDirty: false,
   _pendingMaintenanceState: null,
   _togglingMaintenance: false,
+  DEFAULT_MAINTENANCE_TEMPLATE: {
+    heading: "We\u2019re polishing things up!",
+    description: "We\u2019re currently making a few improvements to bring you a better shopping experience.",
+    additionalMessage: "Our website will be back shortly. Thank you for your patience and understanding.",
+    closingText: "With love, Team Dazzle by Dua."
+  },
 
   init() {
     this.setupNavigation();
     this.handleRouting();
     this.setupEventListeners();
-    this.maintenanceMode = Boolean((DazzleStore.getSettings() || {}).maintenanceMode);
+    const cachedSets = DazzleStore.getSettings() || {};
+    this._applyMaintenancePayload(cachedSets);
     this.renderCurrentView();
     this.updateSidebarBadges();
     this.refreshMaintenanceStatus({ silent: true });
@@ -42,7 +52,7 @@ window.AdminApp = window.AdminApp || {
     // Live sync with Render MongoDB backend
     if (window.DazzleStore && typeof window.DazzleStore.syncFromBackend === "function") {
       window.DazzleStore.syncFromBackend().then(() => {
-        this.maintenanceMode = Boolean((DazzleStore.getSettings() || {}).maintenanceMode);
+        this._applyMaintenancePayload(DazzleStore.getSettings() || {});
         this.renderCurrentView();
         this.updateSidebarBadges();
       });
@@ -2728,14 +2738,59 @@ window.AdminApp = window.AdminApp || {
   // ========================================================
   // 11. SETTINGS, MAINTENANCE MODE & DATA BACKUP / RESET
   // ========================================================
+  _normalizeCustomMsgObj(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const heading = raw.heading != null ? String(raw.heading).trim() : "";
+    const description = raw.description != null ? String(raw.description).trim() : "";
+    const additionalMessage = raw.additionalMessage != null ? String(raw.additionalMessage).trim() : "";
+    const closingText = raw.closingText != null ? String(raw.closingText).trim() : "";
+    if (!heading && !description) return null;
+    return { heading, description, additionalMessage, closingText };
+  },
+
+  _applyMaintenancePayload(data) {
+    if (!data || typeof data !== "object") return;
+    if (typeof data.maintenanceMode === "boolean") {
+      this.maintenanceMode = data.maintenanceMode;
+    }
+    const normCustom = this._normalizeCustomMsgObj(data.maintenanceCustomMessage);
+    if (data.maintenanceCustomMessage !== undefined) {
+      this.savedCustomMaintenanceMessage = normCustom;
+    }
+    const rawTpl = String(data.maintenanceTemplate || "default").trim().toLowerCase();
+    this.maintenanceTemplate = (rawTpl === "custom" && this.savedCustomMaintenanceMessage) ? "custom" : "default";
+  },
+
+  _hydrateCustomMaintenanceInputs(force = false) {
+    const hEl = document.getElementById("maint-custom-heading");
+    const dEl = document.getElementById("maint-custom-desc");
+    const eEl = document.getElementById("maint-custom-extra");
+    const cEl = document.getElementById("maint-custom-closing");
+    if (!hEl || !dEl || !eEl || !cEl) return;
+    if (!force && this._customMaintDirty) return;
+
+    const src = this.savedCustomMaintenanceMessage;
+    if (src) {
+      hEl.value = src.heading || "";
+      dEl.value = src.description || "";
+      eEl.value = src.additionalMessage || "";
+      cEl.value = src.closingText || "";
+    }
+  },
+
   async refreshMaintenanceStatus(options = {}) {
     try {
       if (window.DazzleStore && typeof DazzleStore.getMaintenanceStatus === "function") {
         const res = await DazzleStore.getMaintenanceStatus();
         if (res && typeof res.maintenanceMode === "boolean") {
-          this.maintenanceMode = res.maintenanceMode;
+          this._applyMaintenancePayload(res);
           const cur = DazzleStore.getSettings();
-          DazzleStore._set(DazzleStore.KEYS.SETTINGS, { ...cur, maintenanceMode: this.maintenanceMode });
+          DazzleStore._set(DazzleStore.KEYS.SETTINGS, {
+            ...cur,
+            maintenanceMode: this.maintenanceMode,
+            maintenanceTemplate: this.maintenanceTemplate,
+            maintenanceCustomMessage: this.savedCustomMaintenanceMessage
+          });
           this.syncMaintenanceUI();
         }
       }
@@ -2748,24 +2803,32 @@ window.AdminApp = window.AdminApp || {
 
   syncMaintenanceUI() {
     const isOn = Boolean(this.maintenanceMode);
+    const activeTpl = (this.maintenanceTemplate === "custom" && this.savedCustomMaintenanceMessage) ? "custom" : "default";
+    const hasSavedCustom = Boolean(this.savedCustomMaintenanceMessage);
+    const tplLabel = activeTpl === "custom" ? "Custom Message" : "Default Template";
+
     const pairs = [
       {
         card: "dash-maintenance-card",
         badge: "dash-maintenance-badge",
+        tplBadge: "dash-maintenance-tpl-badge",
         desc: "dash-maintenance-desc",
         sw: "dash-maintenance-switch",
         swLbl: "dash-maintenance-switch-label",
         btn: "dash-maintenance-btn",
+        tplPrefix: "Template: ",
         descOn: "Maintenance screen is currently shown to visitors and new customer orders are paused.",
         descOff: "Storefront is currently live. Customers can browse products and place orders normally."
       },
       {
         card: "settings-maintenance-card",
         badge: "settings-maintenance-badge",
+        tplBadge: "settings-maintenance-tpl-badge",
         desc: "settings-maintenance-desc",
         sw: "settings-maintenance-switch",
         swLbl: "settings-maintenance-switch-label",
         btn: "settings-maintenance-btn",
+        tplPrefix: "Active: ",
         descOn: "Maintenance Mode is active: customer pages display the maintenance screen and new customer orders are paused. Admin access, Razorpay verification, webhooks, and existing orders remain unaffected.",
         descOff: "When ON, customer-facing pages display the branded maintenance screen and new customer orders are paused. Admin access, Razorpay verification, webhooks, and existing orders remain unaffected."
       }
@@ -2774,6 +2837,7 @@ window.AdminApp = window.AdminApp || {
     pairs.forEach(p => {
       const card = document.getElementById(p.card);
       const badge = document.getElementById(p.badge);
+      const tplBadge = document.getElementById(p.tplBadge);
       const desc = document.getElementById(p.desc);
       const sw = document.getElementById(p.sw);
       const swLbl = document.getElementById(p.swLbl);
@@ -2785,6 +2849,7 @@ window.AdminApp = window.AdminApp || {
         badge.classList.toggle("is-on", isOn);
         badge.classList.toggle("is-off", !isOn);
       }
+      if (tplBadge) tplBadge.textContent = `${p.tplPrefix}${tplLabel}`;
       if (desc) desc.textContent = isOn ? p.descOn : p.descOff;
       if (sw) sw.checked = isOn;
       if (swLbl) swLbl.textContent = isOn ? "ON" : "OFF";
@@ -2795,6 +2860,234 @@ window.AdminApp = window.AdminApp || {
           : '<i class="fa fa-power-off"></i> Enable Maintenance Mode';
       }
     });
+
+    const defBtn = document.getElementById("maint-tpl-default-btn");
+    const custBtn = document.getElementById("maint-tpl-custom-btn");
+    const defTag = document.getElementById("maint-tpl-default-tag");
+    const custTag = document.getElementById("maint-tpl-custom-tag");
+    const custSummary = document.getElementById("maint-tpl-custom-summary");
+    const savedPill = document.getElementById("maint-custom-saved-pill");
+
+    if (defBtn) {
+      defBtn.classList.toggle("is-selected", activeTpl === "default");
+      defBtn.setAttribute("aria-pressed", activeTpl === "default" ? "true" : "false");
+    }
+    if (custBtn) {
+      custBtn.classList.toggle("is-selected", activeTpl === "custom");
+      custBtn.setAttribute("aria-pressed", activeTpl === "custom" ? "true" : "false");
+    }
+    if (defTag) defTag.textContent = activeTpl === "default" ? "Selected • Built-in" : "Built-in • Permanent";
+    if (custTag) {
+      custTag.textContent = activeTpl === "custom"
+        ? "Selected • Custom"
+        : (hasSavedCustom ? "Saved • Ready to Reuse" : "Not Saved Yet");
+    }
+    if (custSummary) {
+      custSummary.textContent = hasSavedCustom
+        ? `Saved heading: "${this.savedCustomMaintenanceMessage.heading}"`
+        : "Create your own custom announcement using the Dazzle by Dua luxury layout.";
+    }
+    if (savedPill) {
+      savedPill.style.display = hasSavedCustom ? "inline-flex" : "none";
+    }
+    this._hydrateCustomMaintenanceInputs(false);
+  },
+
+  async selectMaintenanceTemplate(tpl) {
+    if (this._togglingMaintenance) return;
+    if (typeof AdminAuth !== "undefined" && !AdminAuth.isAuthenticated()) {
+      this.syncMaintenanceUI();
+      this.showToast("Authentication required to change Maintenance template.", "error");
+      return;
+    }
+
+    const desired = tpl === "custom" ? "custom" : "default";
+    if (desired === "custom" && !this.savedCustomMaintenanceMessage) {
+      const hEl = document.getElementById("maint-custom-heading");
+      if (hEl) hEl.focus();
+      const infoMsg = "No custom message is saved yet. Enter your custom text below and click Save Custom Message.";
+      this.showMaintenanceFeedback(infoMsg, "error");
+      this.showToast(infoMsg, "error");
+      return;
+    }
+
+    this._togglingMaintenance = true;
+    try {
+      const res = await DazzleStore.saveMaintenanceConfig({ maintenanceTemplate: desired });
+      this._applyMaintenancePayload(res);
+      this.syncMaintenanceUI();
+      const msg = desired === "default"
+        ? "Default Template selected (built-in message active; saved custom message preserved)."
+        : "Saved Custom Message selected and active for Maintenance Mode.";
+      this.showMaintenanceFeedback(msg, "success");
+      this.showToast(`✦ ${msg}`);
+    } catch (err) {
+      const errMsg = (err && err.message) ? err.message : "Failed to switch maintenance template.";
+      this.showMaintenanceFeedback(errMsg, "error");
+      this.showToast(errMsg, "error");
+    } finally {
+      this._togglingMaintenance = false;
+    }
+  },
+
+  async restoreDefaultMaintenanceTemplate() {
+    if (this._togglingMaintenance) return;
+    if (typeof AdminAuth !== "undefined" && !AdminAuth.isAuthenticated()) {
+      this.showToast("Authentication required to restore Default Template.", "error");
+      return;
+    }
+
+    this._togglingMaintenance = true;
+    try {
+      const res = await DazzleStore.saveMaintenanceConfig({ maintenanceTemplate: "default" });
+      this._applyMaintenancePayload(res);
+      this.syncMaintenanceUI();
+      const msg = "Restored permanent Built-in Default Template (saved custom message preserved).";
+      this.showMaintenanceFeedback(msg, "success");
+      this.showToast(`✦ ${msg}`);
+    } catch (err) {
+      const errMsg = (err && err.message) ? err.message : "Failed to restore Default Template.";
+      this.showMaintenanceFeedback(errMsg, "error");
+      this.showToast(errMsg, "error");
+    } finally {
+      this._togglingMaintenance = false;
+    }
+  },
+
+  async saveCustomMaintenanceMessage(e) {
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
+    if (this._togglingMaintenance) return;
+    if (typeof AdminAuth !== "undefined" && !AdminAuth.isAuthenticated()) {
+      this.showToast("Authentication required to save custom maintenance message.", "error");
+      return;
+    }
+
+    const heading = (document.getElementById("maint-custom-heading")?.value || "").trim();
+    const description = (document.getElementById("maint-custom-desc")?.value || "").trim();
+    const additionalMessage = (document.getElementById("maint-custom-extra")?.value || "").trim();
+    const closingText = (document.getElementById("maint-custom-closing")?.value || "").trim();
+
+    if (!heading || !description) {
+      const valMsg = "Please enter both a Main Heading and Description for your custom maintenance message.";
+      this.showMaintenanceFeedback(valMsg, "error");
+      this.showToast(valMsg, "error");
+      return;
+    }
+
+    const saveBtn = document.getElementById("maint-save-custom-btn");
+    this._togglingMaintenance = true;
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Saving...';
+    }
+
+    try {
+      const res = await DazzleStore.saveMaintenanceConfig({
+        maintenanceTemplate: "custom",
+        maintenanceCustomMessage: { heading, description, additionalMessage, closingText }
+      });
+      this._customMaintDirty = false;
+      this._applyMaintenancePayload(res);
+      this._hydrateCustomMaintenanceInputs(true);
+      this.syncMaintenanceUI();
+      const okMsg = "Custom maintenance message saved to MongoDB and selected for Maintenance Mode.";
+      this.showMaintenanceFeedback(okMsg, "success");
+      this.showToast(`✦ ${okMsg}`);
+    } catch (err) {
+      const errMsg = (err && err.message) ? err.message : "Failed to save custom maintenance message.";
+      this.showMaintenanceFeedback(errMsg, "error");
+      this.showToast(errMsg, "error");
+    } finally {
+      this._togglingMaintenance = false;
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = '<i class="fa fa-save"></i> Save Custom Message';
+      }
+    }
+  },
+
+  openMaintenancePreview(mode = "active") {
+    let msg = { ...this.DEFAULT_MAINTENANCE_TEMPLATE };
+    let sourceText = "Default Template (Built-in)";
+
+    if (mode === "custom-draft") {
+      const heading = (document.getElementById("maint-custom-heading")?.value || "").trim();
+      const description = (document.getElementById("maint-custom-desc")?.value || "").trim();
+      const additionalMessage = (document.getElementById("maint-custom-extra")?.value || "").trim();
+      const closingText = (document.getElementById("maint-custom-closing")?.value || "").trim();
+      if (!heading && !description && this.savedCustomMaintenanceMessage) {
+        msg = { ...this.savedCustomMaintenanceMessage };
+        sourceText = "Saved Custom Message";
+      } else if (heading || description) {
+        msg = {
+          heading: heading || this.DEFAULT_MAINTENANCE_TEMPLATE.heading,
+          description,
+          additionalMessage,
+          closingText
+        };
+        sourceText = "Custom Message Preview";
+      }
+    } else if (mode === "active" && this.maintenanceTemplate === "custom" && this.savedCustomMaintenanceMessage) {
+      msg = { ...this.savedCustomMaintenanceMessage };
+      sourceText = "Custom Message (Currently Selected)";
+    } else if (mode === "custom" && this.savedCustomMaintenanceMessage) {
+      msg = { ...this.savedCustomMaintenanceMessage };
+      sourceText = "Custom Message";
+    }
+
+    const titleEl = document.getElementById("maint-preview-modal-title");
+    const pillEl = document.getElementById("maint-preview-source-pill");
+    const card = document.getElementById("maint-preview-card");
+    if (titleEl) titleEl.textContent = "Maintenance Screen Preview";
+    if (pillEl) pillEl.textContent = sourceText;
+    if (card) {
+      while (card.firstChild) card.removeChild(card.firstChild);
+
+      const ornament = document.createElement("div");
+      ornament.className = "dm-ornament";
+      ornament.setAttribute("aria-hidden", "true");
+      ornament.textContent = "\u2726";
+      card.appendChild(ornament);
+
+      const brand = document.createElement("div");
+      brand.className = "dm-brand";
+      brand.textContent = "DAZZLE BY DUA";
+      card.appendChild(brand);
+
+      const divider = document.createElement("div");
+      divider.className = "dm-divider";
+      divider.setAttribute("aria-hidden", "true");
+      card.appendChild(divider);
+
+      const h1 = document.createElement("h1");
+      h1.className = "dm-title";
+      h1.textContent = msg.heading || this.DEFAULT_MAINTENANCE_TEMPLATE.heading;
+      card.appendChild(h1);
+
+      if (msg.description) {
+        const pDesc = document.createElement("p");
+        pDesc.className = "dm-copy dm-desc";
+        pDesc.textContent = msg.description;
+        card.appendChild(pDesc);
+      }
+
+      if (msg.additionalMessage) {
+        const pExtra = document.createElement("p");
+        pExtra.className = "dm-copy dm-extra";
+        pExtra.textContent = msg.additionalMessage;
+        card.appendChild(pExtra);
+      }
+
+      if (msg.closingText) {
+        const pClose = document.createElement("p");
+        pClose.className = "dm-signoff";
+        pClose.textContent = msg.closingText;
+        card.appendChild(pClose);
+      }
+    }
+
+    const modal = document.getElementById("modal-maintenance-preview");
+    if (modal) modal.classList.add("open");
   },
 
   showMaintenanceFeedback(msg, type = "success") {
@@ -2828,10 +3121,13 @@ window.AdminApp = window.AdminApp || {
     const msgEl = document.getElementById("maint-confirm-message");
     const noteEl = document.getElementById("maint-confirm-note");
     const submitBtn = document.getElementById("maint-confirm-submit");
+    const tplDesc = (this.maintenanceTemplate === "custom" && this.savedCustomMaintenanceMessage)
+      ? `Active template: Custom Message ("${this.savedCustomMaintenanceMessage.heading}").`
+      : "Active template: Built-in Default Template.";
 
     if (desired) {
       if (titleEl) titleEl.textContent = "Enable Maintenance Mode?";
-      if (msgEl) msgEl.textContent = "Are you sure you want to enable Maintenance Mode? All customer-facing pages will display the Dazzle by Dua maintenance screen and new customer orders will be paused.";
+      if (msgEl) msgEl.textContent = `Are you sure you want to enable Maintenance Mode? All customer-facing pages will display the Dazzle by Dua maintenance screen and new customer orders will be paused. ${tplDesc}`;
       if (noteEl) noteEl.textContent = "Admin Panel login, existing order history, Razorpay verification callbacks, and webhooks will continue functioning normally.";
       if (submitBtn) submitBtn.textContent = "Yes, Enable Maintenance Mode";
     } else {
@@ -2872,8 +3168,8 @@ window.AdminApp = window.AdminApp || {
     }
 
     try {
-      const res = await DazzleStore.setMaintenanceMode(nextState);
-      this.maintenanceMode = Boolean(res && typeof res.maintenanceMode === "boolean" ? res.maintenanceMode : nextState);
+      const res = await DazzleStore.saveMaintenanceConfig({ maintenanceMode: nextState });
+      this._applyMaintenancePayload(res || { maintenanceMode: nextState });
       this._pendingMaintenanceState = null;
       this.closeModal("modal-maintenance-confirm");
       this.syncMaintenanceUI();
@@ -2898,7 +3194,7 @@ window.AdminApp = window.AdminApp || {
 
   renderSettings() {
     const s = DazzleStore.getSettings();
-    this.maintenanceMode = Boolean(s.maintenanceMode);
+    this._applyMaintenancePayload(s);
     this.syncMaintenanceUI();
     this.refreshMaintenanceStatus({ silent: true });
     document.getElementById("set-name").value = s.siteName || "Dazzle by Dua";
@@ -2923,6 +3219,8 @@ window.AdminApp = window.AdminApp || {
       currency: document.getElementById("set-currency").value.trim(),
       freeShippingThreshold: parseInt(document.getElementById("set-freeship").value, 10) || 2500,
       maintenanceMode: Boolean(this.maintenanceMode),
+      maintenanceTemplate: this.maintenanceTemplate,
+      maintenanceCustomMessage: this.savedCustomMaintenanceMessage,
       social: {
         instagram: document.getElementById("set-instagram").value.trim(),
         whatsapp: document.getElementById("set-whatsapp").value.trim()
@@ -3042,6 +3340,16 @@ window.AdminApp = window.AdminApp || {
     if (comboItemsInput) {
       comboItemsInput.addEventListener("input", () => this.renderComboItemsChips());
     }
+
+    // Track unsaved edits in Custom Maintenance Message editor so background polling doesn't overwrite typing
+    ["maint-custom-heading", "maint-custom-desc", "maint-custom-extra", "maint-custom-closing"].forEach(id => {
+      const inp = document.getElementById(id);
+      if (inp) {
+        inp.addEventListener("input", () => {
+          this._customMaintDirty = true;
+        });
+      }
+    });
 
     // Image URL live preview in product form
     const prodImgInput = document.getElementById("prod-img");

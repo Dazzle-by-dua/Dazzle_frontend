@@ -15,10 +15,22 @@
   var PENDING_RZP_TTL_MS = 2 * 60 * 60 * 1000;
   var STYLE_ID = "dazzle-maint-style";
   var SCREEN_ID = "dazzle-maintenance-screen";
+  var DEFAULT_TEMPLATE = {
+    heading: "We\u2019re polishing things up!",
+    description: "We\u2019re currently making a few improvements to bring you a better shopping experience.",
+    additionalMessage: "Our website will be back shortly. Thank you for your patience and understanding.",
+    closingText: "With love, Team Dazzle by Dua."
+  };
 
   var _active = false;
   var _checkPromise = null;
   var _bodyObserver = null;
+  var _currentMessage = {
+    heading: DEFAULT_TEMPLATE.heading,
+    description: DEFAULT_TEMPLATE.description,
+    additionalMessage: DEFAULT_TEMPLATE.additionalMessage,
+    closingText: DEFAULT_TEMPLATE.closingText
+  };
 
   function isAdminRoute() {
     try {
@@ -98,37 +110,119 @@
       "#" + SCREEN_ID + " .dm-ornament{width:54px;height:54px;border-radius:50%;margin:0 auto 1.25rem;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,rgba(212,175,124,0.2),rgba(212,175,124,0.06));border:1px solid rgba(212,175,124,0.5);color:#B99461;font-size:1.35rem;}" +
       "#" + SCREEN_ID + " .dm-brand{font-size:0.78rem;font-weight:700;letter-spacing:0.24em;text-transform:uppercase;color:#B99461;margin-bottom:0.85rem;}" +
       "#" + SCREEN_ID + " .dm-divider{width:44px;height:1px;background:rgba(212,175,124,0.65);margin:0 auto 1.4rem;}" +
-      "#" + SCREEN_ID + " .dm-title{font-family:'Playfair Display',Georgia,serif;font-size:clamp(1.65rem,4.5vw,2.4rem);font-weight:600;color:#1A1A1A;line-height:1.22;margin:0 0 1.1rem;}" +
-      "#" + SCREEN_ID + " .dm-copy{font-size:0.96rem;line-height:1.75;color:#5A554E;margin:0 0 0.85rem;}" +
-      "#" + SCREEN_ID + " .dm-signoff{font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:1rem;color:#8B6B23;margin:1.5rem 0 0;padding-top:1.25rem;border-top:1px solid rgba(212,175,124,0.28);}" +
+      "#" + SCREEN_ID + " .dm-title{font-family:'Playfair Display',Georgia,serif;font-size:clamp(1.65rem,4.5vw,2.4rem);font-weight:600;color:#1A1A1A;line-height:1.22;margin:0 0 1.1rem;overflow-wrap:anywhere;}" +
+      "#" + SCREEN_ID + " .dm-copy{font-size:0.96rem;line-height:1.75;color:#5A554E;margin:0 0 0.85rem;white-space:pre-line;overflow-wrap:anywhere;}" +
+      "#" + SCREEN_ID + " .dm-signoff{font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:1rem;color:#8B6B23;margin:1.5rem 0 0;padding-top:1.25rem;border-top:1px solid rgba(212,175,124,0.28);overflow-wrap:anywhere;}" +
       "@media(max-width:360px){#" + SCREEN_ID + "{padding:0.85rem;}#" + SCREEN_ID + " .dm-card{padding:1.75rem 1.1rem;}#" + SCREEN_ID + " .dm-copy{font-size:0.88rem;}}";
     (document.head || document.documentElement).appendChild(style);
   }
 
+  function resolveMessage(payload) {
+    var data = (payload && typeof payload === "object") ? payload : null;
+    if (data && data.maintenanceTemplate === "custom") {
+      var custom = (data.maintenanceMessage && typeof data.maintenanceMessage === "object")
+        ? data.maintenanceMessage
+        : data.maintenanceCustomMessage;
+      if (custom && typeof custom === "object") {
+        var h = custom.heading != null ? String(custom.heading).trim() : "";
+        var d = custom.description != null ? String(custom.description).trim() : "";
+        var ex = custom.additionalMessage != null ? String(custom.additionalMessage).trim() : "";
+        var cl = custom.closingText != null ? String(custom.closingText).trim() : "";
+        if (h || d) {
+          return {
+            heading: h || DEFAULT_TEMPLATE.heading,
+            description: d,
+            additionalMessage: ex,
+            closingText: cl
+          };
+        }
+      }
+    }
+    return {
+      heading: DEFAULT_TEMPLATE.heading,
+      description: DEFAULT_TEMPLATE.description,
+      additionalMessage: DEFAULT_TEMPLATE.additionalMessage,
+      closingText: DEFAULT_TEMPLATE.closingText
+    };
+  }
+
+  function renderCardContent(card, msg) {
+    while (card.firstChild) {
+      card.removeChild(card.firstChild);
+    }
+
+    var ornament = document.createElement("div");
+    ornament.className = "dm-ornament";
+    ornament.setAttribute("aria-hidden", "true");
+    ornament.textContent = "\u2726";
+    card.appendChild(ornament);
+
+    var brand = document.createElement("div");
+    brand.className = "dm-brand";
+    brand.textContent = "DAZZLE BY DUA";
+    card.appendChild(brand);
+
+    var divider = document.createElement("div");
+    divider.className = "dm-divider";
+    divider.setAttribute("aria-hidden", "true");
+    card.appendChild(divider);
+
+    var title = document.createElement("h1");
+    title.className = "dm-title";
+    title.textContent = msg.heading || DEFAULT_TEMPLATE.heading;
+    card.appendChild(title);
+
+    if (msg.description) {
+      var desc = document.createElement("p");
+      desc.className = "dm-copy dm-desc";
+      desc.textContent = msg.description;
+      card.appendChild(desc);
+    }
+
+    if (msg.additionalMessage) {
+      var extra = document.createElement("p");
+      extra.className = "dm-copy dm-extra";
+      extra.textContent = msg.additionalMessage;
+      card.appendChild(extra);
+    }
+
+    if (msg.closingText) {
+      var signoff = document.createElement("p");
+      signoff.className = "dm-signoff";
+      signoff.textContent = msg.closingText;
+      card.appendChild(signoff);
+    }
+  }
+
   function buildMaintenanceScreenEl() {
-    var existing = document.getElementById(SCREEN_ID);
-    if (existing) return existing;
-    var wrap = document.createElement("main");
-    wrap.id = SCREEN_ID;
-    wrap.setAttribute("role", "main");
-    wrap.setAttribute("aria-label", "Scheduled Maintenance");
-    wrap.innerHTML =
-      '<div class="dm-card">' +
-        '<div class="dm-ornament" aria-hidden="true">&#10022;</div>' +
-        '<div class="dm-brand">DAZZLE BY DUA</div>' +
-        '<div class="dm-divider" aria-hidden="true"></div>' +
-        '<h1 class="dm-title">We\u2019re polishing things up!</h1>' +
-        '<p class="dm-copy">We\u2019re currently making a few improvements to bring you a better shopping experience.</p>' +
-        '<p class="dm-copy">Our website will be back shortly. Thank you for your patience and understanding.</p>' +
-        '<p class="dm-signoff">With love, Team Dazzle by Dua.</p>' +
-      '</div>';
+    var wrap = document.getElementById(SCREEN_ID);
+    var card;
+    if (!wrap) {
+      wrap = document.createElement("main");
+      wrap.id = SCREEN_ID;
+      wrap.setAttribute("role", "main");
+      wrap.setAttribute("aria-label", "Scheduled Maintenance");
+      card = document.createElement("div");
+      card.className = "dm-card";
+      wrap.appendChild(card);
+    } else {
+      card = wrap.querySelector(".dm-card");
+      if (!card) {
+        card = document.createElement("div");
+        card.className = "dm-card";
+        wrap.appendChild(card);
+      }
+    }
+    renderCardContent(card, _currentMessage);
     return wrap;
   }
 
   function mountScreenIntoBody() {
     if (!_active || !document.body) return;
-    if (!document.getElementById(SCREEN_ID)) {
-      document.body.appendChild(buildMaintenanceScreenEl());
+    var existing = document.getElementById(SCREEN_ID);
+    var built = buildMaintenanceScreenEl();
+    if (!existing) {
+      document.body.appendChild(built);
     }
     if (_bodyObserver) {
       try { _bodyObserver.disconnect(); } catch (e) {}
@@ -136,12 +230,13 @@
     }
   }
 
-  function showMaintenanceScreen() {
+  function showMaintenanceScreen(payload) {
     if (isAdminRoute() || isPaymentCallbackFlow()) {
       hideMaintenanceScreen();
       return;
     }
     ensureStyles();
+    _currentMessage = resolveMessage(payload);
     _active = true;
     document.documentElement.classList.remove("dazzle-maint-checking");
     document.documentElement.classList.add("dazzle-maint-active");
@@ -173,13 +268,13 @@
     }
   }
 
-  function applyStatus(isMaintenance) {
+  function applyStatus(isMaintenance, payload) {
     if (isAdminRoute() || isPaymentCallbackFlow()) {
       hideMaintenanceScreen();
       return false;
     }
     if (isMaintenance === true) {
-      showMaintenanceScreen();
+      showMaintenanceScreen(payload);
       return true;
     }
     hideMaintenanceScreen();
@@ -209,14 +304,14 @@
       })
       .then(function (data) {
         if (data && typeof data === "object" && data.maintenanceMode === true) {
-          return applyStatus(true);
+          return applyStatus(true, data);
         }
         // Explicitly OFF or unexpected shape -> reveal normal site safely
-        return applyStatus(false);
+        return applyStatus(false, data);
       })
       .catch(function () {
         // Network error / unreachable backend -> fail open safely
-        return applyStatus(false);
+        return applyStatus(false, null);
       })
       .finally(function () {
         if (timer) clearTimeout(timer);
@@ -227,6 +322,12 @@
   }
 
   window.DazzleMaintenance = {
+    DEFAULT_TEMPLATE: {
+      heading: DEFAULT_TEMPLATE.heading,
+      description: DEFAULT_TEMPLATE.description,
+      additionalMessage: DEFAULT_TEMPLATE.additionalMessage,
+      closingText: DEFAULT_TEMPLATE.closingText
+    },
     check: checkMaintenance,
     applyStatus: applyStatus,
     show: showMaintenanceScreen,
